@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { crore, inr } from "@/lib/budget";
 import type { TemplateReport } from "@/lib/server/templates";
-import { createClient } from "@/lib/supabase/client";
+import { uploadToLink } from "@/lib/upload";
 
 export interface TemplateRow { stamp: string; label: string; current: boolean; addedBy: string | null; source: string | null; drafts: number; revisions: number }
 
@@ -32,9 +32,9 @@ export function TemplatesAdmin({ rows }: { rows: TemplateRow[] }) {
     setUpload(null);
     try {
       setBusy(`Uploading ${f.name}…`);
-      const { path, token } = await post("/api/admin/templates", { action: "start", name: f.name, size: f.size });
-      const { error } = await createClient().storage.from("templates").uploadToSignedUrl(path, token, f, { contentType: f.type || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-      if (error) throw new Error(error.message);
+      const link = await post("/api/admin/templates", { action: "start", name: f.name, size: f.size });
+      await uploadToLink(link, f);
+      const { path } = link;
       setBusy("Reading the workbook and recalculating every formula…");
       const { report } = await post("/api/admin/templates", { action: "check", path, name: f.name });
       setUpload({ path, name: f.name, report });

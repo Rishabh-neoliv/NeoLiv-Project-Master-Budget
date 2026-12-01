@@ -3,6 +3,7 @@
 import { requireAdmin } from "@/lib/server/admin";
 import { errorResponse, HttpError } from "@/lib/server/data";
 import { canDeleteProject, kindOf } from "@/lib/roles";
+import { removeFiles } from "@/lib/server/storage";
 
 export async function DELETE(_req: Request, ctx: RouteContext<"/api/admin/projects/[id]">) {
   try {
@@ -17,8 +18,8 @@ export async function DELETE(_req: Request, ctx: RouteContext<"/api/admin/projec
     const { data: files } = await db.from("files").select("path").eq("project_id", id);
     const workbooks = (versions ?? []).map((v) => v.xlsx_path).filter(Boolean) as string[];
     const docs = (files ?? []).map((f) => f.path).filter(Boolean) as string[];
-    if (workbooks.length) await db.storage.from("versions").remove(workbooks);
-    if (docs.length) await db.storage.from("files").remove(docs);
+    await removeFiles("versions", workbooks);
+    await removeFiles("files", docs);
 
     const { error } = await db.from("projects").delete().eq("id", id).eq("kind", "test");
     if (error) throw new HttpError(400, error.message);

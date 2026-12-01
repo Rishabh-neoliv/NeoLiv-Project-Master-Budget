@@ -7,9 +7,9 @@ import type { MasterRow, Model } from "@/lib/budget";
 import { accessOf, actsForAll, canSeeProject, kindOf, regionsOf, ROLE_NAME, roleOf, type Access, type Kind, type Role } from "@/lib/roles";
 import { DEPTS, dn, type Dept, type Status } from "@/lib/workflow";
 
-export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
-}
+import { HttpError } from "./http-error";
+import { getFile } from "./storage";
+export { HttpError };
 
 export interface ProjectRow {
   id: string; region: string; name: string; status: Status; template: string | null;
@@ -92,9 +92,7 @@ export async function loadTemplateXlsx(stamp: string): Promise<Uint8Array> {
   const db = createAdminClient();
   const { data: t } = await db.from("templates").select("xlsx_path").eq("stamp", stamp).single();
   if (!t) throw new HttpError(500, `Template ${stamp} is missing.`);
-  const { data, error } = await db.storage.from("templates").download(t.xlsx_path as string);
-  if (error || !data) throw new HttpError(500, `Couldn't read the ${stamp} workbook: ${error?.message}`);
-  return new Uint8Array(await data.arrayBuffer());
+  return (await getFile("templates", t.xlsx_path as string, `The ${stamp} template workbook is missing from storage.`)).bytes;
 }
 
 export function errorResponse(err: unknown) {
@@ -112,9 +110,3 @@ export async function readJson(req: Request): Promise<unknown> {
   }
 }
 
-/** A Supabase Storage error turned into a 404 when the object is simply gone, otherwise a 500. */
-export function storageError(error: unknown, notThere = "This file is no longer available."): HttpError {
-  const e = error as { message?: string; statusCode?: string; code?: string } | null;
-  const gone = !!e && (e.statusCode === "404" || e.code === "NoSuchKey" || /not\s*found|no such/i.test(e.message ?? ""));
-  return new HttpError(gone ? 404 : 500, gone ? notThere : e?.message ?? "Couldn't create the download link.");
-}

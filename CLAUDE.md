@@ -45,6 +45,7 @@ npx jiti scripts/check-template-import.mts    # template upload reader vs the 16
 npx jiti scripts/check-template-v2.mts "<v2 master .xlsx>"  # a version-2 workbook offline: labels, recalc, units, totals, moving a draft, Excel export
 node --env-file=.env.local scripts/check-db.mjs       # tables and buckets exist
 node --env-file=.env.local scripts/check-access.mjs   # RLS (Live/Test, roles, regions) + sign-ups off: 26 checks must pass (makes and removes its own test accounts)
+node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev running: uploads, downloads, deletes in all three stores: 14 checks (own test accounts and Test project)
 node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions: 28 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
@@ -137,6 +138,8 @@ node --env-file=.env.local scripts/test-email.mjs
 - Email (`lib/server/mailer.ts`) picks the first configured: Microsoft 365 Graph (`MS_*` + `MAIL_FROM`), then
   Power Automate (outbox table + private RSS feed, `POWER_AUTOMATE_FEED_TOKEN`), then Resend. With none, emails
   are logged as skipped.
+- **File storage only through `lib/server/storage.ts`** (Azure move stage 1): never `db.storage` elsewhere; browser
+  uploads PUT to the link the API hands out (`lib/upload.ts`). See docs/Azure move plan.md.
 - **Uploads** take only the types in `lib/file-types.ts`, and the contents must match the name; downloads always
   save as a file (`lib/server/download.ts`). Security headers live in `next.config.ts`.
 - UI: clicking anywhere on a list row opens it (`ClickableRow`); theme colours are tokens in `app/globals.css`.

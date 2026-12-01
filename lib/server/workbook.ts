@@ -8,6 +8,7 @@ import { engineFor, inputKey, inputSheetOf, isNum, lineKey, marks, rowKind, type
 import { createAdminClient } from "@/lib/supabase/admin";
 import { loadModel, loadTemplateXlsx, type ProjectRow, type VersionRow } from "./data";
 import { fmtDateTime } from "@/lib/dates";
+import { putFile, XLSX_TYPE } from "./storage";
 
 const verStatus = (v: Pick<VersionRow, "rev" | "dept">) => (v.rev === 0 ? "Base Line - frozen" : v.dept === "Management" ? "Approved" : "Frozen");
 const fmtDate = fmtDateTime;
@@ -73,8 +74,7 @@ export async function buildFrozenWorkbook(project: Pick<ProjectRow, "id" | "name
   }, allVersions, names);
   const path = `${project.id}/R${version.rev}/Master Budget R${version.rev}.xlsx`;
   const db = createAdminClient();
-  const { error } = await db.storage.from("versions").upload(path, out, { upsert: true, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  if (error) throw new Error("Couldn't store the frozen workbook: " + error.message);
+  await putFile("versions", path, out, XLSX_TYPE, true);
   await db.from("versions").update({ xlsx_path: path }).eq("project_id", project.id).eq("rev", version.rev);
   return path;
 }

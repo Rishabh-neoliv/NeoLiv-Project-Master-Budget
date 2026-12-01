@@ -1,7 +1,7 @@
 // Files on a project. The browser uploads straight to private storage with a one-time link (so large files
 // don't pass through the app's server, which Vercel limits to 4.5 MB), then tells the API the upload is done.
 //
-// POST /api/projects/:id/files { action: "start", name, size, type }   -> { path, token }  (one-time upload link)
+// POST /api/projects/:id/files { action: "start", name, size, type }   -> { path, url, headers }  (one-time upload link)
 // POST /api/projects/:id/files { action: "done", path, name, size, type } -> the file row; a Master Budget
 //      workbook is read exactly at this point (no AI)
 // Only office documents, drawings, images and archives are taken, and the contents must match the name
@@ -10,6 +10,7 @@ import { z } from "zod";
 import { errorResponse, HttpError, readJson, loadModel, requireMember } from "@/lib/server/data";
 import { exactIfBudgetWorkbook } from "@/lib/server/extract";
 import { ALLOWED_TEXT, allowedName, contentProblem } from "@/lib/file-types";
+import { getFile, removeFiles, uploadLink } from "@/lib/server/storage";
 
 const MAX_FILE_MB = 50;
 const Start = z.object({ action: z.literal("start"), name: z.string().trim().min(1).max(200), size: z.number().int().positive(), type: z.string().max(200) });
@@ -27,17 +28,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/f
       if (!allowedName(body.name)) throw new HttpError(400, `“${body.name}” isn't a file type the Files tab takes (${ALLOWED_TEXT}).`);
       if (body.size > MAX_FILE_MB * 1024 * 1024) throw new HttpError(400, `Files can be up to ${MAX_FILE_MB} MB.`);
       const path = `${id}/${crypto.randomUUID()}/${safeName(body.name)}`;
-      const { data, error } = await db.storage.from("files").createSignedUploadUrl(path);
-      if (error || !data) throw new HttpError(500, "Couldn't prepare the upload: " + (error?.message ?? "unknown error"));
-      return Response.json({ path: data.path, token: data.token });
+      return Response.json(await uploadLink("files", path, body.type));
     }
 
     if (!body.path.startsWith(`${id}/`)) throw new HttpError(400, "That upload belongs to another project.");
-    const { data: blob, error: dlErr } = await db.storage.from("files").download(body.path);
-    if (dlErr || !blob) throw new HttpError(400, "The upload didn't arrive. Try again.");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const { bytes } = await getFile("files", body.path, "The upload didn't arrive. Try again.").catch((e: unknown) => { throw e instanceof HttpError && e.status === 404 ? new HttpError(400, e.message) : e; });
     const problem = contentProblem(body.name, bytes);
-    if (problem) { await db.storage.from("files").remove([body.path]); throw new HttpError(400, problem); }
+    if (problem) { await removeFiles("files", [body.path]); throw new HttpError(400, problem); }
     const m = await loadModel(project.template);
     const exact = await exactIfBudgetWorkbook(m, bytes, body.name);
 

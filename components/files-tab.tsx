@@ -8,9 +8,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { fmtCalc, fmtInput, isNum, type CellValue, type Field, type Model } from "@/lib/budget";
 import { DECISION_LABEL, type Extraction } from "@/lib/extraction";
-import { createClient } from "@/lib/supabase/client";
 import { fmtDateTime } from "@/lib/dates";
 import { ALLOWED_TEXT, allowedName, FILE_ACCEPT } from "@/lib/file-types";
+import { uploadToLink } from "@/lib/upload";
 
 export interface ProjectFile {
   id: string; rev: number | null; name: string; size: number; content_type: string; kind: "budget_excel" | "document";
@@ -43,7 +43,6 @@ export function FilesTab({ projectId, files, names, meId, canRemoveAny, canUploa
   const [drag, setDrag] = useState(false);
 
   async function upload(list: FileList | File[]) {
-    const supabase = createClient();
     for (const f of Array.from(list)) {
       // the server checks again (and the contents); this only answers early
       if (!allowedName(f.name)) { toast.error(`${f.name}: not a file type the Files tab takes (${ALLOWED_TEXT}).`); continue; }
@@ -53,9 +52,9 @@ export function FilesTab({ projectId, files, names, meId, canRemoveAny, canUploa
           const res = await fetch(`/api/projects/${projectId}/files`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
           const out = await res.json(); if (!res.ok) throw new Error(out.error); return out;
         };
-        const { path, token } = await post({ action: "start", name: f.name, size: f.size, type: f.type });
-        const { error } = await supabase.storage.from("files").uploadToSignedUrl(path, token, f, { contentType: f.type || "application/octet-stream" });
-        if (error) throw new Error(error.message);
+        const link = await post({ action: "start", name: f.name, size: f.size, type: f.type });
+        await uploadToLink(link, f);
+        const { path } = link;
         const { file } = await post({ action: "done", path, name: f.name, size: f.size, type: f.type });
         toast.success(file.kind === "budget_excel" ? `${f.name}: budget workbook, ${file.extraction?.suggestions?.length ?? 0} values read exactly.` : `${f.name} uploaded.`);
         if (file.kind === "budget_excel") setOpen(file.id);

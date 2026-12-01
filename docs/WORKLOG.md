@@ -5,6 +5,10 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## Open items
 
+- **Move to Azure** (decided 2026-12-01: full move; Microsoft sign-in for staff + email/password for outsiders):
+  plan in `docs/Azure move plan.md`. Stages 1–6 prepare the code while the app stays on Supabase/Vercel, each with
+  Rishabh's OK first; move day waits for Azure access from IT (checklist in the plan). **Stage 1 done** (2026-12-01);
+  next: stage 2 (live updates without Supabase Realtime).
 - Security checklist, still open (2026-12-01): a full Content-Security-Policy (needs Next's script nonces); the
   "forgot password" limit is per server instance (fine for an internal app).
 
@@ -77,6 +81,15 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-01
 
+- **Azure move planned:** `docs/Azure move plan.md` (what changes, 6 preparation stages, move day, IT checklist,
+  cost). User chose "plan + code prep" and Microsoft + email/password sign-in.
+- **Azure stage 1: files behind one door** (`lib/server/storage.ts`): every upload link, upload, download, delete and
+  listing of the files / templates / versions stores goes through it (it was 20 Supabase calls in 11 files); the
+  browser uploads with a plain PUT to the link (`lib/upload.ts`), which Azure Blob SAS links also take. `HttpError`
+  moved to `lib/server/http-error.ts` (still exported from data.ts). Still Supabase Storage underneath; nothing
+  changes for users or on Vercel. New `scripts/check-storage.mjs`: 14 checks through the running app (file upload,
+  download, delete, fake file refused, R0 frozen and downloaded, template download, non-workbook refused, Test
+  project delete clears storage): all pass. Supabase accepts browser uploads from localhost and the Vercel address.
 - **Security review** (user's 19-point checklist; user approved the top 5):
   - **Migration 0008 run** by the user (access levels + role activity log). Checked: every team row is "edit"; the
     log refuses changes and deletes even with the secret key ("The audit log is read-only…").

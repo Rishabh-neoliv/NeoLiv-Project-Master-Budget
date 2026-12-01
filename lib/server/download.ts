@@ -3,8 +3,7 @@
 // Explorer an old master template or a frozen revision downloaded today sorted under its upload day, never "Today"
 // (user, 2026-11-27). The bytes and the file name are unchanged.
 import "server-only";
-import type { createAdminClient } from "@/lib/supabase/admin";
-import { storageError } from "./data";
+import { getFile, type Store } from "./storage";
 
 const TYPES: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", csv: "text/csv",
@@ -28,9 +27,8 @@ export function fileResponse(body: BodyInit, name: string, type?: string) {
 }
 
 /** A file from a storage bucket, through the app (instead of a link straight to storage), dated now. */
-export async function storageDownload(db: ReturnType<typeof createAdminClient>, bucket: string, path: string, name: string, notThere?: string) {
-  const { data, error } = await db.storage.from(bucket).download(path);
-  if (error || !data) throw storageError(error, notThere);
+export async function storageDownload(store: Store, path: string, name: string, notThere?: string) {
+  const { bytes, type } = await getFile(store, path, notThere);
   const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return fileResponse(data, name, TYPES[ext] ? undefined : data.type || undefined);
+  return fileResponse(bytes as BodyInit, name, TYPES[ext] ? undefined : type || undefined);
 }

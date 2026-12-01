@@ -28,7 +28,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/admin/templates
     const { db } = await requireAdmin();
     const { data: t } = await db.from("templates").select("xlsx_path, modified").eq("stamp", stamp).maybeSingle();
     if (!t) throw new HttpError(404, "Template not found.");
-    return await storageDownload(db, "templates", t.xlsx_path as string, `NeoLiv Master Budget template ${stamp}.xlsx`, "This template's workbook is no longer available.");
+    return await storageDownload("templates", t.xlsx_path as string, `NeoLiv Master Budget template ${stamp}.xlsx`, "This template's workbook is no longer available.");
   } catch (err) {
     return errorResponse(err);
   }

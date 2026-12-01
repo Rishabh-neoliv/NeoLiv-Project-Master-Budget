@@ -3,6 +3,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { errorResponse, HttpError, loadModel, requireMember } from "@/lib/server/data";
 import { aiExtract } from "@/lib/server/extract";
+import { getFile } from "@/lib/server/storage";
 
 export const maxDuration = 300; // reading a long PDF can take a minute or two
 
@@ -18,10 +19,9 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/projects/[id]/
     await c.db.from("files").update({ extraction_status: "pending", extraction_error: null }).eq("id", fileId);
     db = c.db;
 
-    const { data: blob, error } = await c.db.storage.from("files").download(file.path);
-    if (error || !blob) throw new HttpError(500, "Couldn't open the file.");
+    const { bytes } = await getFile("files", file.path, "The file is no longer in storage.");
     const m = await loadModel(c.project.template);
-    const extraction = await aiExtract(m, { ...m.defaults, ...c.project.inputs }, { name: file.name, contentType: file.content_type, data: new Uint8Array(await blob.arrayBuffer()) }, c.project);
+    const extraction = await aiExtract(m, { ...m.defaults, ...c.project.inputs }, { name: file.name, contentType: file.content_type, data: bytes }, c.project);
 
     await c.db.from("files").update({ extraction_status: "done", extraction, extracted_at: new Date().toISOString() }).eq("id", fileId);
     await c.db.from("activity").insert({ project_id: id, by: c.me.id, dept: c.deptLabel, action: `Read ${file.name} with AI: ${extraction.suggestions.length} suggestion(s)${extraction.decisions.length ? `, ${extraction.decisions.length} decision(s)` : ""}` });
