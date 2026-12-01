@@ -3,6 +3,7 @@
 // POST /api/admin/templates  { action: "check", path, name }        reads and checks the uploaded workbook (saves nothing)
 // POST /api/admin/templates  { action: "add", path, name, current } checks again, then adds it (and makes it current)
 import { z } from "zod";
+import { contentProblem } from "@/lib/file-types";
 import { requireAdmin } from "@/lib/server/admin";
 import { errorResponse, HttpError, readJson } from "@/lib/server/data";
 import { checkTemplate, INCOMING, makeCurrent } from "@/lib/server/templates";
@@ -32,6 +33,9 @@ export async function POST(req: Request) {
     const { data: blob, error: dlErr } = await db.storage.from("templates").download(body.path);
     if (dlErr || !blob) throw new HttpError(400, "The upload didn't arrive. Upload the workbook again.");
     const bytes = new Uint8Array(await blob.arrayBuffer());
+    // the contents must be a real .xlsx, not just the name (lib/file-types.ts)
+    const problem = contentProblem("workbook.xlsx", bytes);
+    if (problem) { await db.storage.from("templates").remove([body.path]); throw new HttpError(400, "That file isn't a real .xlsx workbook."); }
     const { report, model } = await checkTemplate(db, bytes, body.name);
     if (body.action === "check") return Response.json({ report });
 

@@ -41,10 +41,11 @@ npm run dev                                   # http://localhost:3000
 npx tsc --noEmit; npx eslint .; npm run build # checks before committing
 npx next typegen                              # after adding or renaming routes
 node scripts/check-engine.mjs "D:\OneDrive - NeoLiv\Rishabh\Project\NeoLiv Project Master Budget"
-node scripts/check-template-import.mts        # template upload reader vs the 16 legacy templates (after touching lib/template-import.ts)
+npx jiti scripts/check-template-import.mts    # template upload reader vs the 16 legacy templates (after touching lib/template-import.ts; needs _legacy/)
 npx jiti scripts/check-template-v2.mts "<v2 master .xlsx>"  # a version-2 workbook offline: labels, recalc, units, totals, moving a draft, Excel export
 node --env-file=.env.local scripts/check-db.mjs       # tables and buckets exist
 node --env-file=.env.local scripts/check-access.mjs   # RLS (Live/Test, roles, regions) + sign-ups off: 26 checks must pass (makes and removes its own test accounts)
+node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions: 28 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
 node --env-file=.env.local scripts/test-email.mjs
@@ -136,6 +137,8 @@ node --env-file=.env.local scripts/test-email.mjs
 - Email (`lib/server/mailer.ts`) picks the first configured: Microsoft 365 Graph (`MS_*` + `MAIL_FROM`), then
   Power Automate (outbox table + private RSS feed, `POWER_AUTOMATE_FEED_TOKEN`), then Resend. With none, emails
   are logged as skipped.
+- **Uploads** take only the types in `lib/file-types.ts`, and the contents must match the name; downloads always
+  save as a file (`lib/server/download.ts`). Security headers live in `next.config.ts`.
 - UI: clicking anywhere on a list row opens it (`ClickableRow`); theme colours are tokens in `app/globals.css`.
 
 ## Map
@@ -161,7 +164,7 @@ lib/template-forms.ts          the version-2 input form (Project Inputs), its ex
 lib/sheet-links.ts             from the template's formulas: what each input feeds (form descriptions), Consideration per rate line
 lib/server/                    data access, freeze, workbook, extract (Excel exact read + Claude), email
 lib/engine/                    original engine (see hard rules)
-supabase/migrations/           0001–0007 run; 0008 (access levels + audit log) written 2026-11-27, to run
+supabase/migrations/           0001–0008 run (0008, access levels + audit log: 2026-12-01)
 scripts/                       setup, checks, test helpers
 docs/                          email guides, WORKLOG.md
 ```

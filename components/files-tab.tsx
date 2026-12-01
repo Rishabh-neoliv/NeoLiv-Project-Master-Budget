@@ -10,6 +10,7 @@ import { fmtCalc, fmtInput, isNum, type CellValue, type Field, type Model } from
 import { DECISION_LABEL, type Extraction } from "@/lib/extraction";
 import { createClient } from "@/lib/supabase/client";
 import { fmtDateTime } from "@/lib/dates";
+import { ALLOWED_TEXT, allowedName, FILE_ACCEPT } from "@/lib/file-types";
 
 export interface ProjectFile {
   id: string; rev: number | null; name: string; size: number; content_type: string; kind: "budget_excel" | "document";
@@ -44,6 +45,8 @@ export function FilesTab({ projectId, files, names, meId, canRemoveAny, canUploa
   async function upload(list: FileList | File[]) {
     const supabase = createClient();
     for (const f of Array.from(list)) {
+      // the server checks again (and the contents); this only answers early
+      if (!allowedName(f.name)) { toast.error(`${f.name}: not a file type the Files tab takes (${ALLOWED_TEXT}).`); continue; }
       setBusy(`Uploading ${f.name}…`);
       try {
         const post = async (body: unknown) => {
@@ -98,7 +101,7 @@ export function FilesTab({ projectId, files, names, meId, canRemoveAny, canUploa
       {canUpload && <label onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) upload(e.dataTransfer.files); }}
         className={`grid cursor-pointer place-items-center gap-1 rounded-xl border-2 border-dashed px-6 py-8 text-center ${drag ? "border-brand bg-brand-soft" : "border-line bg-sheet hover:border-brand"}`}>
-        <input type="file" multiple className="sr-only" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.target.value = ""; }} disabled={!!busy} />
+        <input type="file" multiple accept={FILE_ACCEPT} className="sr-only" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.target.value = ""; }} disabled={!!busy} />
         <span className="font-semibold">Drop files here, or click to choose</span>
         <span className="text-sm text-soft">Budget Excel, minutes of meeting, drawings, PDFs, Word files or photos, up to 50 MB each. They are kept with the working draft and move into the revision when it freezes.</span>
       </label>}

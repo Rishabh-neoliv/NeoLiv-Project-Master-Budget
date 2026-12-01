@@ -4,9 +4,12 @@
 // POST /api/projects/:id/files { action: "start", name, size, type }   -> { path, token }  (one-time upload link)
 // POST /api/projects/:id/files { action: "done", path, name, size, type } -> the file row; a Master Budget
 //      workbook is read exactly at this point (no AI)
+// Only office documents, drawings, images and archives are taken, and the contents must match the name
+// (lib/file-types.ts); a refused upload is removed from storage again.
 import { z } from "zod";
 import { errorResponse, HttpError, readJson, loadModel, requireMember } from "@/lib/server/data";
 import { exactIfBudgetWorkbook } from "@/lib/server/extract";
+import { ALLOWED_TEXT, allowedName, contentProblem } from "@/lib/file-types";
 
 const MAX_FILE_MB = 50;
 const Start = z.object({ action: z.literal("start"), name: z.string().trim().min(1).max(200), size: z.number().int().positive(), type: z.string().max(200) });
@@ -21,6 +24,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/f
     const body = z.discriminatedUnion("action", [Start, Done]).parse(await readJson(req));
 
     if (body.action === "start") {
+      if (!allowedName(body.name)) throw new HttpError(400, `“${body.name}” isn't a file type the Files tab takes (${ALLOWED_TEXT}).`);
       if (body.size > MAX_FILE_MB * 1024 * 1024) throw new HttpError(400, `Files can be up to ${MAX_FILE_MB} MB.`);
       const path = `${id}/${crypto.randomUUID()}/${safeName(body.name)}`;
       const { data, error } = await db.storage.from("files").createSignedUploadUrl(path);
@@ -32,6 +36,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/projects/[id]/f
     const { data: blob, error: dlErr } = await db.storage.from("files").download(body.path);
     if (dlErr || !blob) throw new HttpError(400, "The upload didn't arrive. Try again.");
     const bytes = new Uint8Array(await blob.arrayBuffer());
+    const problem = contentProblem(body.name, bytes);
+    if (problem) { await db.storage.from("files").remove([body.path]); throw new HttpError(400, problem); }
     const m = await loadModel(project.template);
     const exact = await exactIfBudgetWorkbook(m, bytes, body.name);
 

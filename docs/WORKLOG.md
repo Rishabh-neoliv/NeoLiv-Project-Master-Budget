@@ -5,9 +5,8 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## Open items
 
-- **Run `supabase/migrations/0008_access_levels_audit.sql`** in Supabase → SQL Editor (written 2026-11-27): adds the
-  project access level (everyone starts at Edit) and the read-only role activity log. Until it is run, levels other
-  than Edit can't be saved and nothing is logged; everything else works as before.
+- Security checklist, still open (2026-12-01): a full Content-Security-Policy (needs Next's script nonces); the
+  "forgot password" limit is per server instance (fine for an internal app).
 
 - **Current master template: 3.4 saved 15:39** (OSBL fixed, G90 = G91; checked 2026-11-27: no errors or warnings,
   NCR 43.5498 / MMR 41.8177 Cr). Two earlier 3.4 saves with the OSBL bug (G90 = G91/10000000 → OSBL ₹0, about
@@ -75,6 +74,30 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 - Projects without a team (10, mostly the imported NCR ones): assign when needed.
 - **Reports charts:** not yet seen with real data (no `.env.local` on this PC); check Administration → Reports on
   Vercel after pushing.
+
+## 2026-12-01
+
+- **Security review** (user's 19-point checklist; user approved the top 5):
+  - **Migration 0008 run** by the user (access levels + role activity log). Checked: every team row is "edit"; the
+    log refuses changes and deletes even with the secret key ("The audit log is read-only…").
+  - **Security headers** on every page and API answer (`next.config.ts`): no framing by other sites
+    (`frame-ancestors 'none'`, `X-Frame-Options: DENY`), `nosniff`, a strict referrer rule, no camera/microphone/
+    location, HSTS; the "X-Powered-By" header removed. No `form-action` rule (it could block the Microsoft sign-in).
+  - **Upload types** (`lib/file-types.ts`): the Files tab takes PDF, Excel, Word, PowerPoint, CSV/text, images,
+    DWG/DXF/KML/KMZ and ZIP only, and the contents must match the name (a ".pdf" must start like a PDF; text files
+    with web-page code are refused); a refused upload is removed from storage. Master templates must be a real
+    .xlsx. Downloads already always save as a file.
+  - **Packages:** `npm audit fix` (lock file only; the critical `cross-spawn` came through the shadcn CLI): 0 known
+    vulnerabilities.
+  - **New `scripts/check-api-access.mjs`:** 28 checks against the running app with throwaway +tag accounts and
+    projects (deleted afterwards): outsiders, view-only members, an edit member, a sub-admin of another region and
+    signed-out visitors are refused on draft, submit, steps, rates, team, files, downloads, project create/delete,
+    invites, member edits, roles and templates, and nothing changes. All 28 pass; check-access.mjs: 26 pass.
+    Refused role/team attempts are recorded in the role activity log (13 such entries from these test runs).
+- **Local testing works:** `.env.local` made (the keys had first been pasted into `.env.example`; moved, and
+  `.env.example` restored, nothing committed).
+- `node scripts/check-template-import.mts` no longer runs with plain node (extensionless imports); use `npx jiti`.
+  It also needs `_legacy/`, which isn't on this PC.
 
 ## 2026-11-28
 
