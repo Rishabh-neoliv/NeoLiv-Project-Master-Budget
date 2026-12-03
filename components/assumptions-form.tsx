@@ -276,7 +276,7 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     const typed = roads.some((f) => f.widthCell);
     const wv = (f: Field) => (typeof f.widthCell === "string" && isNum(draft[f.widthCell]) ? (draft[f.widthCell] as number) : Infinity);
     const lines = typed ? roads.filter(used).sort((a, b) => wv(a) - wv(b) || (a.line as number) - (b.line as number)) : roads;
-    // the pieces of one road line, laid out as a table row on a wide page and as a card on a narrow one
+    // the pieces of one road line (one table row)
     const widthEl = (f: Field) => typed && typeof f.widthCell === "string"
       ? (editable ? <NumInput className={roadBox} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onValue={(raw) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, raw))} /> : <b className={`block text-right ${NUM_PAD_IN}`}>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
       : <b className={`block text-right ${NUM_PAD_IN}`}>{isNum(f.width) ? String(f.width) : ""} m</b>;
@@ -313,15 +313,15 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
       <Button variant="ghost" size="icon-sm" title="Remove this road line" aria-label="Remove this road line" onClick={() => removeRoad(f)}>×</Button></>;
     const rowCls = (f: Field) => `${String(draft[f.cell] ?? "No") === "No" ? "text-soft" : ""} ${changed(f.cell) ? "bg-amber-soft/40" : ""}`;
     const help = (k: string) => ROAD_COL_HELP[k] && <span aria-hidden className="ml-1 cursor-help normal-case">ⓘ</span>;
-    const capCls = "text-xs font-semibold uppercase tracking-wide text-soft";
 
     return (
-      <div className="@container grid gap-2">
-        {/* wide: a table whose number columns share the room left by width, road type and delta (fixed layout), so it
-            fits the page and never scrolls sideways */}
-        <div className="hidden rounded-md border border-line @[46rem]:block">
-          <table className="w-full table-fixed text-sm">
-            <colgroup><col className="w-16" /><col className="w-[24%]" />{heads.map(([k]) => <col key={k} />)}{base && <col className="w-[12%]" />}{typed && <col className="w-16" />}</colgroup>
+      <div className="grid gap-2">
+        {/* a table whose number columns share the room left by width, road type and delta (fixed layout), so it fits
+            the page; only on a phone or small tablet (under min-w) does it scroll sideways. Always a table, never cards
+            (user, 2026-12-03) */}
+        <div className="overflow-x-auto rounded-md border border-line">
+          <table className="w-full min-w-[900px] table-fixed text-sm">
+            <colgroup><col className="w-16" /><col className="w-[21%]" />{heads.map(([k]) => <col key={k} />)}{base && <col className="w-[12%]" />}{typed && <col className="w-16" />}</colgroup>
             <thead className="bg-well text-xs uppercase tracking-wide text-soft">
               {/* headings sit at the bottom and end where the numbers below them end (cell + box padding: NUM_PAD) */}
               <tr className="[&>th]:px-1.5 [&>th]:py-2 [&>th]:align-bottom [&>th]:font-semibold [&>th]:leading-snug"><th className={`text-right ${NUM_PAD}`}>Width{typed ? " (m)" : ""}</th><th className="text-left">Road type and specification</th>
@@ -348,30 +348,6 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
             </tbody>
           </table>
         </div>
-        {/* narrow: one card per road line, every measurement with its own label */}
-        <ul className="grid gap-2 @[46rem]:hidden">
-          {!lines.length && <li className="rounded-md border border-line px-3 py-3 text-sm text-soft">No roads yet. Press “Add road”.</li>}
-          {lines.map((f) => {
-            const delta = roadDelta(f);
-            return (
-              <li key={f.cell} className={`grid gap-2 rounded-md border border-line p-2 text-sm ${rowCls(f)}`}>
-                <div className="flex items-start gap-2">
-                  <div className="grid w-20 shrink-0 gap-1 rounded-md p-1.5" {...widthProps(f)}><span className={capCls}>Width{typed ? " (m)" : ""}</span>{widthEl(f)}</div>
-                  <div className="grid min-w-0 flex-1 gap-1 rounded-md p-1.5" style={paint(f.cell, 22)} title={hover(f.cell)}><span className={capCls}>Road type</span><div>{typeEl(f, delta)}</div></div>
-                  {typed && <div className="flex shrink-0 pt-6">{actions(f)}</div>}
-                </div>
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-2 gap-y-1">
-                  {heads.map(([key, h]) => {
-                    const x = measure(f, key);
-                    if (!x) return null;
-                    return <div key={key} className="grid grid-rows-[1fr_auto] gap-1 rounded-md p-1.5" style={x.style} title={x.title ?? ROAD_COL_HELP[key]}><span className={`self-end ${capCls}`}>{h}{help(key)}</span><span className={`text-right ${x.box ? "" : NUM_PAD_IN}`}>{x.el}</span></div>;
-                  })}
-                </div>
-                {base && <div className="flex items-baseline justify-between gap-2 border-t border-line px-1.5 pt-2"><span className={capCls}>Delta vs R0</span>{deltaEl(delta)}</div>}
-              </li>
-            );
-          })}
-        </ul>
         {typed && editable && <Button variant="outline" size="sm" className="w-fit" onClick={() => addRoad()}>+ Add road</Button>}
         <p className="text-xs text-soft">Enter each road&apos;s width, length and measurements, then pick its road type. Only types the master Excel can cost for {String(draft.C8)} with these measurements are listed.</p>
       </div>

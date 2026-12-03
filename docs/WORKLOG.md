@@ -102,6 +102,14 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
   with every measurement labelled. Checked at 1920, 1440, 1280, 1024, 768 and 390 px: no sideways scroll, no clipped
   numbers or road types. Rates tables lost their fixed minimum width (scrolled 13–153 px at 1280); now none of the
   project tabs scrolls sideways at 1280 except Rate analysis (11 wide money columns, left as is).
+- **Laptop layout fix** (user: a 1366 px laptop showed road cards while a narrower window showed the table): the
+  project page's total panel (Grand total, Save, Submit) sits beside the page only from 1536 px; below that it sits
+  above the form, so Roadworks gets the full width. The road cards are gone (user: always the table); the table has
+  a 900 px minimum, so it scrolls sideways only below ~1100 px windows (small tablets, phones), never clipping a box.
+  Number boxes show leftover calculation decimals to 10 significant digits when you're not typing (332.164999999 →
+  332.165); the saved value is unchanged and shows in full when you click in. Checked on Sonipat New 2 (6 measures,
+  Kerb stone) and Sonipat Test Project1 (with Delta) at 1280, 1366, 1536, 1600 and 1920 px: no sideways scroll, no
+  clipped numbers, headings 0 px off the numbers.
 - **Calculations untouched:** only screen files changed (components, CSS); `lib/`, `lib/engine/` and the API are
   unchanged, the same draft shows the same grand total before and after, and no saved input, revision or template
   start value is negative (read-only check of 22 projects, 14 revisions, 21 templates), so the boxes refusing "-"
