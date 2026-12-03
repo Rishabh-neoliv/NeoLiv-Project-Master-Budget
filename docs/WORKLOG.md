@@ -92,6 +92,17 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-03
 
+- **Reports: Rates report removed; Live and Demo reported apart** (user, 2026-12-03). The "Project rates" section
+  (each project rate against the master rate, rates per sheet) is gone: it needed explaining and wasn't needed for
+  now; it also showed master rates to regional admins. **Administration → Reports is Live projects only**: Budget
+  summary and Workflow (before, Demo projects were in both, their charts and CSVs). **Demo projects have their own
+  report** under Administration → Demo projects → **Report** (`/admin/test?view=report`, a Projects / Report switch
+  at the top): Demo budget summary and Demo workflow with their own CSVs, admins and master admins only. The two are
+  in separate files that share nothing (user: no shared report file): `reports/page.tsx` asks the database for Live
+  projects only, `test/demo-report.tsx` for Demo projects only. Checked with throwaway accounts (deleted): Reports
+  shows no Demo project (0 Live in the database now, so "No Live projects yet"), the Demo report shows all 23 Demo
+  projects and no Live one, a regional admin sees no Demo project and is sent away from the Demo report. Types and
+  lint pass.
 - **Master admin, Regional admin, Demo projects, Team members tidy-up** (user's spec, 2026-12-03; migration 0009 run
   the same day). Roles on screen: Master admin, Admin, Regional admin (was Sub-admin), Member. **Master admin** = an
   admin who handles the master templates: the page asks for their own sign-in password and stays open 15 minutes

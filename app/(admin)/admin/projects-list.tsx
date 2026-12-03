@@ -20,7 +20,8 @@ interface Row { id: string; name: string; region: string; status: Status; last_r
 const placeOf = (p: Pick<Row, "location" | "region">) => (p.location || p.region).trim();
 
 /** regions: only these regions' projects (a regional admin); left out, every project */
-export async function ProjectsList({ kind, title, intro, canDelete, regions }: { kind: Kind; title: string; intro: string; canDelete: boolean; regions?: string[] }) {
+/** tabs: shown under the header (Demo projects: Projects / Report) */
+export async function ProjectsList({ kind, title, intro, canDelete, regions, tabs }: { kind: Kind; title: string; intro: string; canDelete: boolean; regions?: string[]; tabs?: React.ReactNode }) {
   const db = createAdminClient();
   const [{ data: projects }, { data: teams }, { data: people }] = await Promise.all([
     db.from("projects").select("id, name, region, status, last_rev, grand_total, base_total, location, acre, updated_at, created_at, created_by").eq("kind", kind).order("created_at", { ascending: false }),
@@ -37,6 +38,7 @@ export async function ProjectsList({ kind, title, intro, canDelete, regions }: {
   return (
     <div className="grid gap-6">
       <PageHeader title={title} description={intro} actions={<Link href={`/admin/${kind}/new`} className={buttonVariants()}>New {kind === "test" ? "Demo" : "Live"} project</Link>} />
+      {tabs}
       {!rows.length && <p className="rounded-xl border border-line bg-sheet p-5 text-soft">No {kind === "test" ? "Demo" : "Live"} projects yet.</p>}
       {places.map((place) => (
         <section key={place} className="grid gap-2">

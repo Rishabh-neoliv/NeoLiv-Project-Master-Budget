@@ -75,7 +75,9 @@ node --env-file=.env.local scripts/test-email.mjs
 - **One sidebar on every page** (`components/side-bar.tsx`, `side-nav.tsx`; user, 2026-11-27: no separate "app" and
   "Admin panel"): **My work** (My overview, Projects, My profile) for everyone, and **Administration**
   (`app/(admin)/admin/`) for staff: admins see Admin dashboard (`/admin`, was "Overview"), Team members (+ a page per
-  member, `members/[id]`), Live projects, Demo projects, Master templates (master admins only), Reports, Roles & access, Settings (Security
+  member, `members/[id]`), Live projects, Demo projects, Master templates (master admins only), Reports (Live projects only: Budget summary + Workflow; Demo projects have
+  their own Report view on the Demo projects page, `test/demo-report.tsx`, a separate file sharing nothing with Reports;
+  no rates report since 2026-12-03), Roles & access, Settings (Security
   and setup + app info); sub-admins see Admin dashboard (Live only), Team members, Live projects, Reports (their
   region's Live projects), Roles & access (`staffOrRedirect` / `adminOrRedirect` in `lib/server/admin-guard.ts`).
   **My overview** (`/overview`) is everyone's landing page. Every top bar has a search box (`/api/search`) and a bell
