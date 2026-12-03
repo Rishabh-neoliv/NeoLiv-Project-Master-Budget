@@ -5,6 +5,12 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## Open items
 
+- **Master rates still reach every project screen** (noted 2026-12-03, needs a decision): the Master templates lock
+  covers the templates page, the workbook files and the template actions. A project page still sends its template's
+  model (all locations' master rates) to the browser, because the budget is calculated there, and the `templates`
+  table's RLS policy lets any signed-in person read it. Closing this means calculating on the server (or sending
+  only the project's own location's rates): a bigger change, not started.
+
 - **Microsoft 365 email: waiting for the Exchange permission** (2026-12-01). App registered ("NeoLiv Master Budget –
   mail", single tenant), tenant/client ID and secret in `.env.local`, `MAIL_FROM=Rishabh.soni.ext@neoliv.in`.
   `test-email.mjs`: sign-in ok, send refused (403) until an Exchange admin runs step 3 of `docs/IT request - Microsoft
@@ -85,6 +91,23 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
   Vercel after pushing.
 
 ## 2026-12-03
+
+- **Master admin, Regional admin, Demo projects, Team members tidy-up** (user's spec, 2026-12-03; migration 0009 run
+  the same day). Roles on screen: Master admin, Admin, Regional admin (was Sub-admin), Member. **Master admin** = an
+  admin who handles the master templates: the page asks for their own sign-in password and stays open 15 minutes
+  (signed httpOnly cookie, "Lock now"); every template route checks it on the server (`requireMaster`, 423 when
+  locked); only a master admin gives or removes it, confirmed with their password, and one always stays; Rishabh is
+  the first. Role changes and wrong passwords go to Role activity. **"Test project" is "Demo project"** on every
+  screen (database kind unchanged); people who aren't admins get a "Demo projects" menu item, a Demo tab on Projects
+  and a Demo section on My overview, kept apart from Live work (waiting, recent changes and counts are Live only).
+  **Team members:** the pencil and its edit pop-up are gone; "New link" is now ⋯ → **Reset password** ("Resend invite
+  link" for people who haven't signed in); a click waits on that row only (before, one busy switch greyed every row).
+  Checks: 26 database rules, 41 API checks (11 new: plain admins refused templates, master not unlocked → 423, wrong
+  password refused, an admin can't make themselves master or change a master, another admin can't reuse a master's
+  unlock), 16 storage checks, types, lint, build. Browser (signed in as Rishabh, nothing changed): overview Demo
+  section, Projects tabs, ⋯ menu, role pop-up with the master choice and password box, templates unlocked view. A
+  throwaway member's pages (by script): Demo menu item, Demo kept off the Live tab, templates page redirects with
+  nothing shown. Throwaway accounts and projects deleted.
 
 - **No more scroll-wheel changes to numbers** (user: a mouse scroll over a number box changed the value and so the
   budget): every number box (Project Inputs fields, road width, road measurements, project rates) is now a plain

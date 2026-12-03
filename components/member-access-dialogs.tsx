@@ -1,6 +1,6 @@
 "use client";
 // The two pop-ups on Team members for one person (user's designs, 2026-11-27, adapted to the app's rules):
-//   RoleDialog           current → new role (member / sub-admin with its region / admin), with a live preview of what
+//   RoleDialog           current → new role (member / regional admin with its region / admin), with a live preview of what
 //                        changes (lib/roles.ts PERMISSIONS) and an optional reason. Admins only. No email (user's choice).
 //   ProjectAccessDialog  which projects they're on, in which department, at which level (Edit / View only / Manage),
 //                        on the projects you manage; their access history (admins); what they can do overall.
@@ -14,11 +14,17 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { fmtShortDateTime } from "@/lib/dates";
 import { memberRole, type Member } from "@/lib/members";
-import { ACCESS_HELP, ACCESS_LEVELS, ACCESS_NAME, PERMISSIONS, REGIONS, ROLE_NAME, ROLE_POINTS, type Access, type Can, type Role } from "@/lib/roles";
+import { ACCESS_HELP, ACCESS_LEVELS, ACCESS_NAME, MASTER_NAME, PERMISSIONS, REGIONS, ROLE_NAME, ROLE_POINTS, type Access, type Can, type Role } from "@/lib/roles";
 import { DEPTS, dn, type Dept } from "@/lib/workflow";
 
 const ROLE_ICON: Record<Role, typeof Crown> = { admin: Crown, subadmin: ShieldCheck, member: UserRound };
 const ROLE_TONE: Record<Role, string> = { admin: "bg-info-soft text-info", subadmin: "bg-brand-soft text-brand", member: "bg-amber-soft text-amber" };
+// the role pop-up's choices: the three roles, and master admin (an admin who also handles the master templates)
+type Pick = Role | "master";
+const PICK_NAME: Record<Pick, string> = { ...ROLE_NAME, master: MASTER_NAME };
+const MASTER_POINTS = [...ROLE_POINTS.admin.slice(0, 2), "Manages people and their roles.", "Also handles the master templates (sees, uploads, downloads, makes current), after re-entering their password.", "Makes other admins master admins, or takes it away."];
+const pointsOf = (p: Pick) => (p === "master" ? MASTER_POINTS : ROLE_POINTS[p]);
+const canOf = (p: Pick, what: string, can: Record<Role, Can>): Can => (p === "master" ? (what.startsWith("Master templates") ? true : can.admin) : can[p]);
 
 function CanCell({ v, changed }: { v: Can; changed?: boolean }) {
   return (
@@ -30,9 +36,9 @@ function CanCell({ v, changed }: { v: Can; changed?: boolean }) {
   );
 }
 
-export function RolePill({ role, region }: { role: Role; region?: string }) {
+export function RolePill({ role, region, master }: { role: Role; region?: string; master?: boolean }) {
   const Icon = ROLE_ICON[role];
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-sm font-medium ${ROLE_TONE[role]}`}><Icon className="size-3.5" aria-hidden />{ROLE_NAME[role]}{region ? ` · ${region}` : ""}</span>;
+  return <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-sm font-medium ${master ? "bg-amber-soft text-amber" : ROLE_TONE[role]}`}><Icon className="size-3.5" aria-hidden />{master ? MASTER_NAME : ROLE_NAME[role]}{region ? ` · ${region}` : ""}</span>;
 }
 
 function MemberCard({ m }: { m: Member }) {
@@ -53,20 +59,24 @@ function MemberCard({ m }: { m: Member }) {
 }
 
 // ---------------------------------------------------------------- role
-export function RoleDialog({ member, onClose, onDone }: { member: Member; onClose: () => void; onDone: () => void }) {
-  const current = memberRole(member) as Role;
-  const [role, setRole] = useState<Role>(current);
+export function RoleDialog({ member, canMaster, onClose, onDone }: { member: Member; canMaster: boolean; onClose: () => void; onDone: () => void }) {
+  const current: Pick = member.isMaster ? "master" : (memberRole(member) as Role);
+  const [role, setRole] = useState<Pick>(current);
+  const [password, setPassword] = useState("");
   const [region, setRegion] = useState(member.regions[0] ?? "");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const same = role === current && (role !== "subadmin" || region === (member.regions[0] ?? ""));
+  // giving or taking away master admin: only a master admin, confirmed with their own password
+  const masterChange = !same && (role === "master" || current === "master");
+  const locked = current === "master" && !canMaster;
   async function save() {
     setBusy(true);
     try {
-      const res = await fetch(`/api/admin/users/${member.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "set_role", role, ...(role === "subadmin" ? { region } : {}), reason }) });
+      const res = await fetch(`/api/admin/users/${member.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "set_role", role, ...(role === "subadmin" ? { region } : {}), reason, ...(masterChange ? { password } : {}) }) });
       const out = await res.json();
       if (!res.ok) { toast.error(out.error); return; }
-      toast.success(`${member.name} is now ${role === "admin" ? "an admin" : role === "subadmin" ? `the sub-admin for ${region}` : "a member"}.`);
+      toast.success(`${member.name} is now ${role === "master" ? "a master admin" : role === "admin" ? "an admin" : role === "subadmin" ? `the regional admin for ${region}` : "a member"}.`);
       onDone();
     } finally { setBusy(false); }
   }
@@ -81,12 +91,14 @@ export function RoleDialog({ member, onClose, onDone }: { member: Member; onClos
           <MemberCard m={member} />
           <div className="grid gap-2 rounded-xl border border-line bg-tint p-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-soft">Current</span><RolePill role={current} region={current === "subadmin" ? member.regions[0] : undefined} />
+              <span className="text-soft">Current</span><RolePill role={current === "master" ? "admin" : current} master={current === "master"} region={current === "subadmin" ? member.regions[0] : undefined} />
               <ArrowRight className="size-4 text-soft" aria-hidden />
-              <select aria-label="New role" className="h-8 rounded-lg border border-input bg-sheet px-2 text-sm font-medium" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="member">Member</option><option value="subadmin">Sub-admin</option><option value="admin">Admin</option>
+              <select aria-label="New role" disabled={locked} className="h-8 rounded-lg border border-input bg-sheet px-2 text-sm font-medium disabled:opacity-60" value={role} onChange={(e) => setRole(e.target.value as Pick)}>
+                <option value="member">Member</option><option value="subadmin">Regional admin</option><option value="admin">Admin</option>
+                {(canMaster || current === "master") && <option value="master">{MASTER_NAME}</option>}
               </select>
             </div>
+            {locked && <p className="text-sm text-soft">{member.name} is a master admin. Only a master admin can change their role.</p>}
             {role === "subadmin" && (
               <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Region">
                 <span className="text-sm text-soft">Region</span>
@@ -98,27 +110,34 @@ export function RoleDialog({ member, onClose, onDone }: { member: Member; onClos
         <div className="grid gap-3 md:grid-cols-[1fr_240px]">
           <div className="overflow-x-auto rounded-xl border border-line">
             <table className="w-full text-sm">
-              <thead className="bg-well text-left text-xs uppercase tracking-wide text-soft"><tr><th className="px-3 py-2">Permission</th><th className="px-3 py-2 text-center">{ROLE_NAME[current]} (now)</th><th className="px-3 py-2 text-center">{ROLE_NAME[role]} (new)</th></tr></thead>
+              <thead className="bg-well text-left text-xs uppercase tracking-wide text-soft"><tr><th className="px-3 py-2">Permission</th><th className="px-3 py-2 text-center">{PICK_NAME[current]} (now)</th><th className="px-3 py-2 text-center">{PICK_NAME[role]} (new)</th></tr></thead>
               <tbody>
                 {PERMISSIONS.map(([what, can]) => {
-                  const changed = String(can[current]) !== String(can[role]);
-                  return <tr key={what} className="border-t border-line"><td className="px-3 py-2">{what}</td><CanCell v={can[current]} /><CanCell v={can[role]} changed={changed} /></tr>;
+                  const now = canOf(current, what, can), next = canOf(role, what, can);
+                  return <tr key={what} className="border-t border-line"><td className="px-3 py-2">{what}</td><CanCell v={now} /><CanCell v={next} changed={String(now) !== String(next)} /></tr>;
                 })}
               </tbody>
             </table>
           </div>
           <div className="grid content-start gap-2 rounded-xl border border-line p-3 text-sm">
-            <h3 className="font-semibold">About {ROLE_NAME[role].toLowerCase()}</h3>
-            <ul className="grid list-disc gap-1 pl-4 text-soft">{ROLE_POINTS[role].map((a) => <li key={a}>{a}</li>)}</ul>
+            <h3 className="font-semibold">About {PICK_NAME[role].toLowerCase()}</h3>
+            <ul className="grid list-disc gap-1 pl-4 text-soft">{pointsOf(role).map((a) => <li key={a}>{a}</li>)}</ul>
           </div>
         </div>
         <div className="grid gap-1.5">
           <label htmlFor="role-reason" className="text-sm font-medium">Reason <span className="font-normal text-soft">(optional, kept in role activity)</span></label>
           <Input id="role-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Handles the MMR projects from December" maxLength={300} />
         </div>
+        {masterChange && (
+          <div className="grid gap-1.5 rounded-xl border border-amber/40 bg-amber-soft/40 p-3">
+            <label htmlFor="role-password" className="text-sm font-medium">Confirm with your password</label>
+            <p className="text-xs text-soft">{role === "master" ? "A master admin can open the master templates and make other admins master admins." : `${member.name} will no longer handle the master templates.`} Enter the password you sign in with.</p>
+            <Input id="role-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="max-w-xs bg-sheet" />
+          </div>
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button disabled={busy || same || (role === "subadmin" && !region)} onClick={save}>{busy ? "Saving…" : same ? "No change" : "Update role"}</Button>
+          <Button disabled={busy || same || locked || (role === "subadmin" && !region) || (masterChange && !password)} onClick={save}>{busy ? "Saving…" : same ? "No change" : "Update role"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -217,7 +236,7 @@ export function ProjectAccessDialog({ member, isAdmin, onClose, onDone }: { memb
                   return (
                     <li key={p.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${on ? "bg-brand-soft/50" : ""}`}>
                       <input type="checkbox" checked={on} aria-label={`Pick ${p.name}`} onChange={(e) => setPicked((x) => { const n = { ...x }; if (e.target.checked) n[p.id] = "Design"; else delete n[p.id]; return n; })} />
-                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{p.name}</span><span className="text-xs text-soft">{p.region}{p.kind === "test" ? " · Test" : ""}</span></span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{p.name}</span><span className="text-xs text-soft">{p.region}{p.kind === "test" ? " · Demo" : ""}</span></span>
                       {on && <select aria-label={`Department on ${p.name}`} className={select} value={picked[p.id]} onChange={(e) => setPicked((x) => ({ ...x, [p.id]: e.target.value as Dept }))}>{DEPTS.map((d) => <option key={d} value={d}>{dn(d)}</option>)}</select>}
                     </li>
                   );
@@ -247,7 +266,7 @@ export function ProjectAccessDialog({ member, isAdmin, onClose, onDone }: { memb
                       return (
                         <tr key={k} className={`border-t border-line ${fresh || moved ? "bg-brand-soft/40" : ""}`}>
                           <td className="py-1.5">{r.manageable && <input type="checkbox" aria-label={`Pick ${r.name} ${dn(r.dept)}`} checked={ticked.has(k)} onChange={(e) => setTicked((t) => { const n = new Set(t); if (e.target.checked) n.add(k); else n.delete(k); return n; })} />}</td>
-                          <td className="py-1.5"><span className="font-medium">{r.name}</span><span className="block text-xs text-soft">{r.region}{r.kind === "test" ? " · Test" : ""}{fresh ? " · new" : ""}</span></td>
+                          <td className="py-1.5"><span className="font-medium">{r.name}</span><span className="block text-xs text-soft">{r.region}{r.kind === "test" ? " · Demo" : ""}{fresh ? " · new" : ""}</span></td>
                           <td className="py-1.5">{dn(r.dept)}</td>
                           <td className="py-1.5">{r.manageable
                             ? <select aria-label={`Access on ${r.name}`} className={select} value={r.access} onChange={(e) => setLevel([k], e.target.value as Access)} title={ACCESS_HELP[r.access]}>{ACCESS_LEVELS.map((a) => <option key={a} value={a}>{ACCESS_NAME[a]}</option>)}</select>

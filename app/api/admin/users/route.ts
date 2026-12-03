@@ -2,14 +2,14 @@
 // project by its Base Line team, not here.
 //
 // POST  /api/admin/users  { name, email, role?, region?, department?, projects?, sendEmail? }
-//        admins and sub-admins (user, 2026-11-27: ordinary members no longer invite people): adds a member and
+//        admins and regional admins (user, 2026-11-27: ordinary members no longer invite people): adds a member and
 //        emails them their sign-up link; they also get the link back (to send it themselves) and may skip the email.
 //        Optional, as on the invite form:
 //          role        "admin" / "subadmin" (with region): admins only; default an ordinary member
 //          department  their company department (lib/departments.ts)
 //          projects    [{ projectId, dept }]: put them on those projects' teams, as Base Line / Design / ... (admins
-//                      any project, sub-admins Live projects of their region: the same rule as acting for every department)
-// PATCH /api/admin/users  { id, name?, department? }   admins (anyone) and sub-admins (ordinary members): edit a member
+//                      any project, regional admins Live projects of their region: the same rule as acting for every department)
+// PATCH /api/admin/users  { id, name?, department? }   admins (anyone) and regional admins (ordinary members): edit a member
 import { z } from "zod";
 import { DEPARTMENTS } from "@/lib/departments";
 import { actsForAll, isStaff, kindOf, REGIONS, roleOf } from "@/lib/roles";
@@ -40,12 +40,12 @@ export async function POST(req: Request) {
     const body = Invite.parse(await readJson(req));
     tried = { db, me, email: body.email, name: body.name };
     const staff = isStaff(me.role);
-    if (!staff) throw new HttpError(403, "Only an admin or sub-admin can invite people. Ask one of them to add your colleague.");
+    if (!staff) throw new HttpError(403, "Only an admin or regional admin can invite people. Ask one of them to add your colleague.");
     const { data: existing } = await db.from("profiles").select("id").eq("email", body.email).maybeSingle();
     if (existing) throw new HttpError(409, `${body.email} is already a member. Use “${staff ? "New link" : "Resend invite"}” on their row to send another sign-up link.`);
     // the extras on the invite form, each with the same rule as where it's done later (lib/roles.ts)
-    if (body.role !== "member" && me.role !== "admin") throw new HttpError(403, "Only an admin can make someone an admin or sub-admin.");
-    if (body.role === "subadmin" && !body.region) throw new HttpError(400, "Pick the region they'll handle as sub-admin.");
+    if (body.role !== "member" && me.role !== "admin") throw new HttpError(403, "Only an admin can make someone an admin or regional admin.");
+    if (body.role === "subadmin" && !body.region) throw new HttpError(400, "Pick the region they'll handle as regional admin.");
     if (!body.sendEmail && !staff) throw new HttpError(403, "Your invites always go by email.");
     const joins = [...new Map(body.projects.map((t) => [`${t.projectId}|${t.dept}`, t])).values()];
     const projectIds = [...new Set(joins.map((t) => t.projectId))];
@@ -83,11 +83,11 @@ export async function POST(req: Request) {
       const mine = joins.filter((t) => t.projectId === id);
       const { error } = await db.from("project_members").insert(mine.map((t) => ({ project_id: id, user_id: userId, dept: t.dept })));
       if (error) throw new HttpError(400, `${body.name} is added, but couldn't be put on a project's team: ${error.message}`);
-      await db.from("activity").insert({ project_id: id, by: me.id, dept: me.role === "admin" ? "Admin" : "Sub-admin",
+      await db.from("activity").insert({ project_id: id, by: me.id, dept: me.role === "admin" ? "Admin" : "Regional admin",
         action: "Changed the team: " + mine.map((t) => `added ${body.name} (${dn(t.dept)})`).join(", "), rev: null });
     }
 
-    // the approved invite email (lib/server/email.ts), unless an admin or sub-admin chose to send the link themselves
+    // the approved invite email (lib/server/email.ts), unless an admin or regional admin chose to send the link themselves
     const emailed = body.sendEmail ? await sendInvite({ to: body.email, name: body.name, from: me.name, link, microsoft, appUrl: appUrlFor(req) }) : false;
     const target = { id: userId, name: body.name, email: body.email };
     const pname = (id: string) => projs?.find((x) => x.id === id)?.name ?? "";
@@ -97,7 +97,7 @@ export async function POST(req: Request) {
       ...joins.map((t) => ({ actor: me, target, kind: "project_access" as const, action: "Added to project", before: null, after: { dept: t.dept, access: "edit" }, project: { id: t.projectId, name: pname(t.projectId) } })),
     );
     if (!staff && !emailed) throw new HttpError(500, `${body.name} is added, but the invite email couldn't be sent. Ask an admin to send them a link.`);
-    // a sign-up link signs whoever opens it in as the new member, so only admins and sub-admins see it
+    // a sign-up link signs whoever opens it in as the new member, so only admins and regional admins see it
     return Response.json({ id: userId, link: staff ? link : undefined, emailed, via: mailProvider(), microsoft });
   } catch (err) {
     if (err instanceof z.ZodError) return Response.json({ error: err.issues[0]?.message ?? "Invalid request" }, { status: 400 });
@@ -117,10 +117,10 @@ export async function PATCH(req: Request) {
     const { data: person } = await db.from("profiles").select("*").eq("id", id).single();
     if (!person) throw new HttpError(404, "Member not found.");
     tried = { db, me, target: { id, name: person.name, email: person.email } };
-    // whom you manage: admins everyone, sub-admins ordinary members (lib/roles.ts); your own details are on My profile
+    // whom you manage: admins everyone, regional admins ordinary members (lib/roles.ts); your own details are on My profile
     const theirs = roleOf(person);
     if (!(me.role === "admin" || (me.role === "subadmin" && theirs === "member")))
-      throw new HttpError(403, me.role === "subadmin" ? "Only an admin can edit an admin or sub-admin." : "Only an admin or sub-admin can edit members.");
+      throw new HttpError(403, me.role === "subadmin" ? "Only an admin can edit an admin or regional admin." : "Only an admin or regional admin can edit members.");
     const upd = { ...(name !== undefined ? { name } : {}), ...(department !== undefined ? { department } : {}) };
     if (!Object.keys(upd).length) return Response.json({ ok: true });
     const { error } = await db.from("profiles").update(upd).eq("id", id);

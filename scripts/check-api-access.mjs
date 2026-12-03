@@ -56,7 +56,7 @@ const state = async (pid, who) => {
   const [{ data: p }, { data: team }, { data: prof }, { count: users }] = await Promise.all([
     admin.from("projects").select("status, inputs, rates, updated_at, kind").eq("id", pid).maybeSingle(),
     admin.from("project_members").select("user_id, dept, access").eq("project_id", pid).order("user_id"),
-    admin.from("profiles").select("is_admin, is_subadmin, regions, name").eq("id", who).single(),
+    admin.from("profiles").select("is_admin, is_subadmin, is_master, regions, name").eq("id", who).single(),
     admin.from("profiles").select("id", { count: "exact", head: true }),
   ]);
   return JSON.stringify({ p, team, prof, users });
@@ -65,9 +65,13 @@ const state = async (pid, who) => {
 try {
   const lead = await person("baseline"), member = await person("member"), viewer = await person("viewer"), outsider = await person("outsider");
   const sub = await person("subadmin", { is_subadmin: true, regions: ["NCR"] });
+  // master templates (migration 0009): a plain admin and a master admin
+  const boss = await person("admin", { is_admin: true }), master = await person("master", { is_admin: true, is_master: true });
+  const { data: tplRow } = await admin.from("templates").select("stamp").eq("is_current", true).single();
+  const tplPath = `/api/admin/templates/${encodeURIComponent(tplRow.stamp)}`;
   const P = await project("test", "NCR", [{ user_id: lead.id, dept: "BD" }, { user_id: member.id, dept: "Design" }, { user_id: viewer.id, dept: "Operations", access: "view" }]);
   const M = await project("live", "MMR", [{ user_id: lead.id, dept: "BD" }]);
-  const [cMember, cViewer, cOut, cSub] = await Promise.all([member, viewer, outsider, sub].map((u) => cookieFor(u.email)));
+  const [cMember, cViewer, cOut, cSub, cBoss, cMaster] = await Promise.all([member, viewer, outsider, sub, boss, master].map((u) => cookieFor(u.email)));
 
   // the sign-in really works: the team member can read what an outsider can't
   const own = await call(cMember, "GET", `/api/projects/${P}/draft/excel`);
@@ -98,6 +102,15 @@ try {
     ["sub-admin: make themselves admin", cSub, "POST", `/api/admin/users/${sub.id}`, { action: "set_role", role: "admin" }, P, sub.id],
     ["sub-admin: give themselves another region", cSub, "POST", `/api/admin/users/${sub.id}`, { action: "set_region", region: "MMR" }, P, sub.id],
     ["member: upload a master template", cOut, "POST", `/api/admin/templates`, { action: "start", name: "x.xlsx", size: 10 }, P, outsider.id],
+    ["admin (not master): download a master template", cBoss, "GET", tplPath, null, P, boss.id],
+    ["admin (not master): upload a master template", cBoss, "POST", `/api/admin/templates`, { action: "start", name: "x.xlsx", size: 10 }, P, boss.id],
+    ["admin (not master): unlock the master templates", cBoss, "POST", `/api/admin/templates/unlock`, { password: pw }, P, boss.id],
+    ["admin (not master): make themselves master admin", cBoss, "POST", `/api/admin/users/${boss.id}`, { action: "set_role", role: "master", password: pw }, P, boss.id],
+    ["admin (not master): change a master admin's role", cBoss, "POST", `/api/admin/users/${master.id}`, { action: "set_role", role: "member", password: pw }, P, master.id],
+    ["admin (not master): stop a master admin being admin", cBoss, "POST", `/api/admin/users/${master.id}`, { action: "remove_admin" }, P, master.id],
+    ["master admin, not unlocked: download a master template", cMaster, "GET", tplPath, null, P, master.id],
+    ["master admin: unlock with a wrong password", cMaster, "POST", `/api/admin/templates/unlock`, { password: "wrong-" + pw }, P, master.id],
+    ["master admin: make an admin master admin with a wrong password", cMaster, "POST", `/api/admin/users/${boss.id}`, { action: "set_role", role: "master", password: "wrong-" + pw }, P, boss.id],
   ];
   for (const [label, cookie, method, path, body, pid, who] of tries) {
     const before = await state(pid, who);
@@ -105,6 +118,17 @@ try {
     const after = await state(pid, who);
     check(`${label}: refused, nothing changed`, refused(r) && before === after, `status ${r.status}${before === after ? "" : ", DATA CHANGED"}`);
   }
+
+  // a master admin who isn't unlocked gets "locked" (423), and with the right password the template downloads
+  const lockedTpl = await call(cMaster, "GET", tplPath);
+  check("master admin, not unlocked: the template answer is 'locked' (423)", lockedTpl.status === 423, `status ${lockedTpl.status}`);
+  const un = await fetch(base + "/api/admin/templates/unlock", { method: "POST", headers: { cookie: cMaster, "content-type": "application/json" }, body: JSON.stringify({ password: pw }) });
+  const unlockCookie = (un.headers.get("set-cookie") ?? "").match(/nl_master_unlock=[^;]+/)?.[0];
+  check("master admin: unlocks with their own password", un.status === 200 && !!unlockCookie, `status ${un.status}`);
+  const got = await fetch(base + tplPath, { headers: { cookie: `${cMaster}; ${unlockCookie}` } });
+  check("master admin, unlocked: the template downloads", got.status === 200, `status ${got.status}`);
+  const stolen = await call(`${cBoss}; ${unlockCookie}`, "GET", tplPath);
+  check("another admin can't use the master admin's unlock", refused(stolen), `status ${stolen.status}`);
 
   // admin pages: a member is sent away and gets none of the members' details
   const page = await call(cOut, "GET", "/admin/members");

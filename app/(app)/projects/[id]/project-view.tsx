@@ -41,7 +41,7 @@ export interface ProjectData {
   model: Model;
   templateDate: string;
   meId: string;
-  /** an admin anywhere, a sub-admin on a Live project: acts for every department, team or not */
+  /** an admin anywhere, a regional admin on a Live project: acts for every department, team or not */
   actsForAll: boolean;
   roleName: string;
   kind: Kind;
@@ -138,7 +138,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
   const shownTemplate = shownVersion ? shownVersion.template : p.template;
   const formBase: Baseline | null = useMemo(() => (r0 && shownRev !== 0
     ? { inputs: r0.inputs as Record<string, CellValue>, calc: r0.calc ?? {}, master: r0.master ?? [], sameTemplate: r0.template === shownTemplate } : null), [r0, shownRev, shownTemplate]);
-  // Base Line, anyone with Manage, admins and the region's sub-admin
+  // Base Line, anyone with Manage, admins and the region's regional admin
   const canChangeTeam = myDepts.includes("BD") || mine.some((t) => t.access === "manage");
 
   // who changed what in the revision on screen, each person in their own colour (lib/changes.ts)
@@ -281,7 +281,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
           <h1 className="text-3xl font-semibold tracking-tight">{p.name}</h1>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <RevTag>{revLabel(p.status, p.last_rev)}</RevTag>
-            {data.kind === "test" && <span className="rounded bg-amber-soft px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber" title="A project for trying things out: only its team (and admins) can see it, and it can be deleted">Test project</span>}
+            {data.kind === "test" && <span className="rounded bg-amber-soft px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-amber" title="A project for trying things out: only its team (and admins) can see it, and it can be deleted">Demo project</span>}
             <StatusBadge status={p.status} />
             {ownDepts.length > 0 && <span className="flex flex-wrap items-center gap-1.5">You&apos;re on this project as {ownDepts.map((d) => <span key={d} className="rounded bg-brand-soft px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-brand">{dn(d)}</span>)}</span>}
             {viewOnly && <span className="rounded bg-well px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-soft" title={levelViewOnly ? "Your access level on this project is View only" : "You aren't on this project's team"}>View only</span>}

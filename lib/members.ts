@@ -4,6 +4,8 @@
 export interface Member {
   id: string; name: string; email: string; department: string;
   isAdmin: boolean; isSubadmin: boolean; regions: string[];
+  /** a master admin (migration 0009): an admin who also handles the master templates */
+  isMaster: boolean;
   status: "active" | "invited" | "removed";
   lastSignIn: string | null;
   /** the latest sign-up link sent (first invite or "New link"): links work once and expire after an hour */
@@ -18,5 +20,5 @@ const LINK_LIFE_MS = 60 * 60 * 1000;
 export const linkExpired = (m: Pick<Member, "status" | "linkSentAt">, now = Date.now()) =>
   m.status === "invited" && !!m.linkSentAt && now - new Date(m.linkSentAt).getTime() > LINK_LIFE_MS;
 
-/** Admin, sub-admin or member, for filters and badges. */
+/** Admin, regional admin or member, for filters and badges. */
 export const memberRole = (m: Pick<Member, "isAdmin" | "isSubadmin">) => (m.isAdmin ? "admin" : m.isSubadmin ? "subadmin" : "member");

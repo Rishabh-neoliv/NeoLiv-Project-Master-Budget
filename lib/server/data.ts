@@ -4,7 +4,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { currentUserId } from "@/lib/supabase/server";
 import type { MasterRow, Model } from "@/lib/budget";
-import { accessOf, actsForAll, canSeeProject, kindOf, regionsOf, ROLE_NAME, roleOf, type Access, type Kind, type Role } from "@/lib/roles";
+import { accessOf, actsForAll, canSeeProject, isMasterOf, kindOf, regionsOf, ROLE_NAME, roleOf, type Access, type Kind, type Role } from "@/lib/roles";
 import { DEPTS, dn, type Dept, type Status } from "@/lib/workflow";
 
 import { HttpError } from "./http-error";
@@ -24,7 +24,7 @@ export interface VersionRow {
   template: string | null; xlsx_path: string | null; frozen_by: string | null; frozen_at: string;
 }
 
-export interface Me { id: string; name: string; email: string; is_admin: boolean; is_subadmin: boolean; role: Role; regions: string[] }
+export interface Me { id: string; name: string; email: string; is_admin: boolean; is_subadmin: boolean; is_master: boolean; role: Role; regions: string[] }
 
 export async function requireUser() {
   const id = await currentUserId();
@@ -32,11 +32,11 @@ export async function requireUser() {
   const db = createAdminClient();
   const { data: p } = await db.from("profiles").select("*").eq("id", id).single();
   if (!p) throw new HttpError(403, "Your account has no profile yet. Ask an admin to invite you again.");
-  const me: Me = { id: p.id, name: p.name, email: p.email, is_admin: !!p.is_admin, is_subadmin: !!p.is_subadmin, role: roleOf(p), regions: regionsOf(p) };
+  const me: Me = { id: p.id, name: p.name, email: p.email, is_admin: !!p.is_admin, is_subadmin: !!p.is_subadmin, is_master: isMasterOf(p), role: roleOf(p), regions: regionsOf(p) };
   return { db, me };
 }
 
-/** For reading a project (its pages, Excel and files). Admins see every project, sub-admins the Live projects of their regions,
+/** For reading a project (its pages, Excel and files). Admins see every project, regional admins the Live projects of their regions,
  *  everyone else only the projects they're on (lib/roles.ts). A project you can't see is simply "not found". */
 export async function requireViewer(projectId: string) {
   const { db, me } = await requireUser();
@@ -53,7 +53,7 @@ export async function requireViewer(projectId: string) {
 
 /** For changes: the project and this person's departments on it. The team changes a project, in the departments
  *  where their level is Edit or Manage (a View-only row changes nothing: migration 0008); an admin acts for every
- *  department on any project, a sub-admin on any Live project of their region. */
+ *  department on any project, a regional admin on any Live project of their region. */
 export async function requireMember(projectId: string) {
   const { db, me, project, team, ownDepts } = await requireViewer(projectId);
   const all = actsForAll(me.role, project.kind, project.region, me.regions);
@@ -63,9 +63,9 @@ export async function requireMember(projectId: string) {
     ? "You have view-only access to this project: you can look at it and download it, but not change it. Ask its Base Line or an admin for Edit access."
     : "Only the project's team can change it. Ask Base Line to add you to the team.");
   const myDepts: Dept[] = all ? [...DEPTS] : editDepts;
-  // who may change the team: Base Line, anyone with Manage, an admin, the region's sub-admin
+  // who may change the team: Base Line, anyone with Manage, an admin, the region's regional admin
   const canManageTeam = all || editDepts.includes("BD") || mine.some((r) => r.access === "manage");
-  // how the person is named in the history and in emails: their own departments, or "Admin" / "Sub-admin"
+  // how the person is named in the history and in emails: their own departments, or "Admin" / "Regional admin"
   const actorDepts: string[] = all && !editDepts.length ? [ROLE_NAME[me.role]] : editDepts;
   const deptLabel = actorDepts.map(dn).join(" + ") + (all && editDepts.length ? ` (${ROLE_NAME[me.role].toLowerCase()})` : "");
   return { db, me, project, team, myDepts, ownDepts, actorDepts, deptLabel, canManageTeam };

@@ -1,5 +1,5 @@
 // The Administration pages (Admin dashboard, Team members, projects, templates, reports, roles, settings): the same
-// frame as every other page (components/side-bar.tsx), so admins and sub-admins don't switch between two areas
+// frame as every other page (components/side-bar.tsx), so admins and regional admins don't switch between two areas
 // (user, 2026-11-27). Each page checks who may open it (staffOrRedirect / adminOrRedirect, lib/server/admin-guard.ts).
 import { Suspense } from "react";
 import { SideBar } from "@/components/side-bar";

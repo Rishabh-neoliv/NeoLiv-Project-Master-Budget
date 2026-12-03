@@ -24,6 +24,8 @@ export function TemplatesAdmin({ rows }: { rows: TemplateRow[] }) {
   async function post(url: string, body: unknown) {
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const out = await res.json();
+    // the 15 minutes ran out: show the password screen again
+    if (res.status === 423) { router.refresh(); throw new Error(out.error); }
     if (!res.ok && !out.report) throw new Error(out.error);
     return out;
   }

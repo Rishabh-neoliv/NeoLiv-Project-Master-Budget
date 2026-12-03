@@ -28,7 +28,7 @@ export default async function AccessPage() {
   const me = await staffOrRedirect();
   const isAdmin = me.role === "admin";
   const actions: [href: string, Icon: LucideIcon, title: string, text: string][] = [
-    ...(isAdmin ? [["/admin/members", Users, "Change someone's role", "Team members → ⋯ → Change role…: member, sub-admin (with its region) or admin, with a preview of what changes."] as [string, LucideIcon, string, string]] : []),
+    ...(isAdmin ? [["/admin/members", Users, "Change someone's role", "Team members → ⋯ → Change role…: member, regional admin (with its region) or admin, with a preview of what changes."] as [string, LucideIcon, string, string]] : []),
     ["/admin/members", FolderKanban, "Manage project access", "Team members → ⋯ → Project access…: which projects, which department, and Edit / View only / Manage."],
     ["/admin/members?invite=1", Mail, "Send invites", "Invite someone with their department, role and projects; you get the sign-up link."],
     ...(isAdmin ? [["/admin/access/activity", History, "View role activity", "The read-only log of every role and access change, refused attempts included."] as [string, LucideIcon, string, string]] : []),

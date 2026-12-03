@@ -1,5 +1,5 @@
 // Administration → Admin dashboard (it was "Overview"; renamed so it isn't confused with My overview, user 2026-11-27): people, where every project stands, and the latest activity. Admins see every project and
-// a note when a Security and setup check needs attention (the checks are on Settings); sub-admins see Live projects only, without the setup checks (lib/roles.ts).
+// a note when a Security and setup check needs attention (the checks are on Settings); regional admins see Live projects only, without the setup checks (lib/roles.ts).
 import Link from "next/link";
 import { BarList } from "@/components/bar-list";
 import { ClickableRow } from "@/components/clickable-row";
@@ -33,7 +33,7 @@ export default async function AdminOverview() {
     db.from("activity").select("project_id, at, action").order("at", { ascending: false }).limit(5000),
     isAdmin ? setupStatus() : Promise.resolve([]),
   ]);
-  // a sub-admin's overview covers the Live projects of their regions only
+  // a regional admin's overview covers the Live projects of their regions only
   const rows = ((projects ?? []) as { id: string; name: string; region: string; location: string | null; status: Status; last_rev: number | null; grand_total: number | null; acre: number | null; created_at: string; updated_at: string; kind?: string }[])
     .filter((p) => isAdmin || (kindOf(p) === "live" && me.regions.includes(p.region)));
   const shown = new Set(rows.map((p) => p.id));
@@ -52,7 +52,7 @@ export default async function AdminOverview() {
   const approved = rows.filter((p) => !STATUS[p.status][1]).length;
 
   // ---- at a glance (user's choice 2026-11-27: the admin dashboard as a management view)
-  // budget by region: Live projects; until there are any, the Test ones (said so)
+  // budget by region: Live projects; until there are any, the Demo ones (said so)
   const live = rows.filter((p) => kindOf(p) === "live");
   const budgetRows = live.length ? live : rows;
   const placeOf = (p: { location: string | null; region: string }) => (p.location || p.region).trim();
@@ -95,14 +95,14 @@ export default async function AdminOverview() {
           <div className="mt-1 text-sm text-soft">{users.length - removed - invited} active{invited ? <> · <span className="text-amber">{invited} invited</span></> : ""}{expired ? <> · <span className="text-bad">{expired} link{expired > 1 ? "s" : ""} expired</span></> : ""}{removed ? ` · ${removed} removed` : ""}</div>
         </Link>
         <Link href="/admin/live" className={`${card} hover:border-brand`}>
-          <div className="text-sm text-soft">{isAdmin ? "Projects (Live and Test)" : "Live projects"}</div>
+          <div className="text-sm text-soft">{isAdmin ? "Projects (Live and Demo)" : "Live projects"}</div>
           <div className="mt-1 text-3xl font-semibold">{rows.length}</div>
           <div className="mt-1 text-sm text-soft">{approved} approved · {rows.length - approved} in progress</div>
         </Link>
         <Link href="/admin/live" className={`${card} hover:border-brand`}>
           <div className="text-sm text-soft">Without a team</div>
           <div className={`mt-1 text-3xl font-semibold ${noTeam.length ? "text-bad" : ""}`}>{noTeam.length}</div>
-          <div className="mt-1 text-sm text-soft">only admins{isAdmin ? "" : " and sub-admins"} can open these</div>
+          <div className="mt-1 text-sm text-soft">only admins{isAdmin ? "" : " and regional admins"} can open these</div>
         </Link>
         <div className={card}>
           <div className="text-sm text-soft">Waiting on</div>
@@ -122,7 +122,7 @@ export default async function AdminOverview() {
       <section className="grid gap-4 lg:grid-cols-3">
         <div className={`${card} grid content-start gap-3`}>
           <div className="flex items-baseline justify-between gap-2"><h2 className="font-semibold">Budget by region</h2><Link href="/admin/reports#budget" className="text-sm text-brand hover:underline">Report →</Link></div>
-          <p className="-mt-2 text-xs text-soft">{live.length ? "Grand totals of Live projects" : "No Live projects yet: Test projects shown"}</p>
+          <p className="-mt-2 text-xs text-soft">{live.length ? "Grand totals of Live projects" : "No Live projects yet: Demo projects shown"}</p>
           <BarList title="Budget by region" unit="Grand total" bars={regionBars} />
         </div>
         <div className={`${card} grid content-start gap-3`}>
@@ -154,7 +154,7 @@ export default async function AdminOverview() {
             <tbody>
               {rows.slice(0, 8).map((p) => (
                 <ClickableRow key={p.id} href={`/projects/${p.id}`} label={`Open ${p.name}`} className="border-t border-line">
-                  <td className="px-4 py-3 font-semibold text-brand">{p.name}{kindOf(p) === "test" && <span className="ml-2 rounded bg-well px-1.5 py-0.5 text-xs font-medium text-soft">Test</span>}{!staffed.has(p.id) && <span className="ml-2 rounded bg-bad-soft px-1.5 py-0.5 text-xs font-medium text-bad">no team</span>}</td>
+                  <td className="px-4 py-3 font-semibold text-brand">{p.name}{kindOf(p) === "test" && <span className="ml-2 rounded bg-well px-1.5 py-0.5 text-xs font-medium text-soft">Demo</span>}{!staffed.has(p.id) && <span className="ml-2 rounded bg-bad-soft px-1.5 py-0.5 text-xs font-medium text-bad">no team</span>}</td>
                   <td className="px-4 py-3"><RevTag>{revLabel(p.status, p.last_rev)}</RevTag></td>
                   <td className="px-4 py-3"><StatusBadge status={p.status} /></td>
                   <td className="px-4 py-3 text-soft">{STATUS[p.status][1] ? dn(STATUS[p.status][1]!) : "–"}</td>

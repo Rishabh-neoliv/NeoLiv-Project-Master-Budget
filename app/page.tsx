@@ -1,5 +1,5 @@
 // Home: everyone lands on My overview (what's waiting for them, their projects, recent changes). Admins and
-// sub-admins reach the Admin panel from the top bar.
+// regional admins reach the Admin panel from the top bar.
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";

@@ -1,8 +1,8 @@
-// One member's project access (the "Manage project access" pop-up on Team members). Admins and sub-admins.
+// One member's project access (the "Manage project access" pop-up on Team members). Admins and regional admins.
 // GET  /api/admin/users/:id/projects   their projects (department, level), the projects you manage, and (admins) their
 //                                      access history from the audit log
 // PUT  /api/admin/users/:id/projects   { assignments: [{ projectId, dept, access }], reason? }: what they should have on
-//                                      the projects YOU manage (admins any, sub-admins their region's Live ones:
+//                                      the projects YOU manage (admins any, regional admins their region's Live ones:
 //                                      actsForAll); rows on other projects are never touched. Each project keeps at
 //                                      least one person at Edit or Manage per department. Changes go into each project's
 //                                      history and the read-only audit log. Departments and levels: migration 0008.
@@ -20,7 +20,7 @@ const Body = z.object({
 
 async function context(id: string) {
   const { db, me } = await requireUser();
-  if (!isStaff(me.role)) throw new HttpError(403, "Only an admin or sub-admin can manage project access.");
+  if (!isStaff(me.role)) throw new HttpError(403, "Only an admin or regional admin can manage project access.");
   const { data: person } = await db.from("profiles").select("id, name, email").eq("id", id).maybeSingle();
   if (!person) throw new HttpError(404, "Member not found.");
   const { data: projects } = await db.from("projects").select("id, name, kind, region, location").order("name");
@@ -62,7 +62,7 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/admin/users/[id]
     const can = new Map(manageable.map((p) => [p.id, p]));
     const wanted = [...new Map(body.assignments.map((a) => [`${a.projectId}|${a.dept}`, a])).values()];
     const outside = wanted.find((a) => !can.has(a.projectId));
-    if (outside) throw new HttpError(403, "One of the projects isn't one you manage. Admins manage every project; sub-admins the Live projects of their region.");
+    if (outside) throw new HttpError(403, "One of the projects isn't one you manage. Admins manage every project; regional admins the Live projects of their region.");
     if (wanted.length) await assertActiveMembers(db, [id]);
 
     const key = (r: { project_id: string; user_id: string; dept: string }) => `${r.project_id}|${r.user_id}|${r.dept}`;
@@ -102,7 +102,7 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/admin/users/[id]
     }
 
     // each project's history, as a team change there, and the audit log
-    const label = me.role === "admin" ? "Admin" : "Sub-admin";
+    const label = me.role === "admin" ? "Admin" : "Regional admin";
     const lvl = (a: Access) => (a === "edit" ? "" : `, ${ACCESS_NAME[a]}`);
     for (const pid of touched) {
       const parts = [

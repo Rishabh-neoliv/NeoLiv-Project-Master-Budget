@@ -1,11 +1,11 @@
-// Admins: adding a new master template (the master Excel with the rates).
+// Master admins (unlocked with their password, lib/server/master.ts): adding a new master template (the master Excel with the rates).
 // POST /api/admin/templates  { action: "start", name, size }        a one-time upload address in the private bucket
 // POST /api/admin/templates  { action: "check", path, name }        reads and checks the uploaded workbook (saves nothing)
 // POST /api/admin/templates  { action: "add", path, name, current } checks again, then adds it (and makes it current)
 import { z } from "zod";
 import { contentProblem } from "@/lib/file-types";
 import { getFile, listFiles, putFile, removeFiles, uploadLink, XLSX_TYPE } from "@/lib/server/storage";
-import { requireAdmin } from "@/lib/server/admin";
+import { requireMaster } from "@/lib/server/master";
 import { errorResponse, HttpError, readJson } from "@/lib/server/data";
 import { checkTemplate, INCOMING, makeCurrent } from "@/lib/server/templates";
 
@@ -16,7 +16,7 @@ const Add = z.object({ action: z.literal("add"), path: z.string().startsWith(INC
 
 export async function POST(req: Request) {
   try {
-    const { db, me } = await requireAdmin();
+    const { db, me } = await requireMaster();
     const body = z.discriminatedUnion("action", [Start, Check, Add]).parse(await readJson(req));
 
     if (body.action === "start") {

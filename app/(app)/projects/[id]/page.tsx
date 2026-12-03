@@ -1,5 +1,5 @@
 // A project: header, action bar, summary and tabs. Who can open it is row-level security (migration 0006): its team,
-// admins, and sub-admins for Live projects; anyone else gets "not found". Who can change what: lib/roles.ts.
+// admins, and regional admins for Live projects; anyone else gets "not found". Who can change what: lib/roles.ts.
 import { notFound } from "next/navigation";
 import type { Model } from "@/lib/budget";
 import { afterBaseLine } from "@/lib/changes";
@@ -40,7 +40,7 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
     return { user_id: t.user_id, dept: t.dept, access: accessOf(t), name: p?.name ?? "", email: p?.email ?? "" };
   });
   // Base Line (and the admin) may change the team, so they get the list of onboarded members to pick from
-  // an admin acts for every department on any project, a sub-admin on Live projects
+  // an admin acts for every department on any project, a regional admin on Live projects
   const role = roleOf(me), kind = kindOf(project), all = actsForAll(role, kind, project.region, regionsOf(me));
   // Base Line (not View only) and anyone with Manage change the team, so they get the list of members too
   const isBaseLine = teamRows.some((t) => t.user_id === uid && ((t.dept === "BD" && t.access !== "view") || t.access === "manage"));

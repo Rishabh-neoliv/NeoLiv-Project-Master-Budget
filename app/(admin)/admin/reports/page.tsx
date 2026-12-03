@@ -1,4 +1,4 @@
-// Admin panel → Reports: three read-only reports over the projects you can see (admins every project, sub-admins the
+// Admin panel → Reports: three read-only reports over the projects you can see (admins every project, regional admins the
 // Live projects of their region, as on the Overview), each shown as charts first (components/report-charts.tsx; user,
 // 2026-11-28), with its table under "Show table" and a CSV download for Excel.
 //   Budget summary  totals by region; grand total per project with R0; change vs R0; area vs grand total
@@ -83,7 +83,7 @@ export default async function ReportsPage() {
 
   // ---- chart data (components/report-charts.tsx; exact figures stay in the tables under "Show table")
   const liveOnly = projects.some((p) => p.kind === "live");
-  // every region, even with no projects yet (user, 2026-11-28); sub-admins see only their own
+  // every region, even with no projects yet (user, 2026-11-28); regional admins see only their own
   const regionStats = (isAdmin ? [...REGIONS] : REGIONS.filter((r) => me.regions.includes(r))).map((region) => {
     const list = budget.filter((b) => b.p.region === region && (!liveOnly || b.p.kind === "live") && isNum(b.p.grand_total));
     const total = list.reduce((s, b) => s + (b.p.grand_total as number), 0);
@@ -132,14 +132,14 @@ export default async function ReportsPage() {
   const head = (cols: [string, boolean?][]) => <thead className="bg-well text-left text-xs uppercase tracking-wide text-soft"><tr>{cols.map(([c, right]) => <th key={c} className={`${th} ${right ? "text-right" : ""}`}>{c}</th>)}</tr></thead>;
   const link = (p: P) => <Link href={`/projects/${p.id}`} className="font-medium text-brand hover:underline">{p.name}</Link>;
 
-  const budgetCsv: CsvCell[][] = budget.map(({ p, change, perAcre }) => [p.name, p.kind === "test" ? "Test" : "Live", p.region, p.location, STATUS[p.status]?.[0], revLabel(p.status, p.last_rev), num(p.acre), num(p.base_total, 4), num(p.grand_total, 4), num(change, 4), num(perAcre, 4), fmtDay(p.updated_at)]);
-  const waitCsv: CsvCell[][] = waiting.map(({ p, dept, at, days }) => [p.name, p.kind === "test" ? "Test" : "Live", p.region, revLabel(p.status, p.last_rev), STATUS[p.status]?.[0], dn(dept), fmtShortDateTime(at), days]);
-  const rateCsv: CsvCell[][] = rateRows.map((r) => [r.p.name, r.p.kind === "test" ? "Test" : "Live", r.item, r.loc, r.master, r.own, r.diff === null ? null : +(r.diff * 100).toFixed(2)]);
+  const budgetCsv: CsvCell[][] = budget.map(({ p, change, perAcre }) => [p.name, p.kind === "test" ? "Demo" : "Live", p.region, p.location, STATUS[p.status]?.[0], revLabel(p.status, p.last_rev), num(p.acre), num(p.base_total, 4), num(p.grand_total, 4), num(change, 4), num(perAcre, 4), fmtDay(p.updated_at)]);
+  const waitCsv: CsvCell[][] = waiting.map(({ p, dept, at, days }) => [p.name, p.kind === "test" ? "Demo" : "Live", p.region, revLabel(p.status, p.last_rev), STATUS[p.status]?.[0], dn(dept), fmtShortDateTime(at), days]);
+  const rateCsv: CsvCell[][] = rateRows.map((r) => [r.p.name, r.p.kind === "test" ? "Demo" : "Live", r.item, r.loc, r.master, r.own, r.diff === null ? null : +(r.diff * 100).toFixed(2)]);
 
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
-        <PageHeader title="Reports" description={<>{isAdmin ? "Every project, Live and Test." : `The Live projects of your region (${me.regions.join(", ") || "none yet"}).`} Read-only. Hover a bar or dot for its figures; each report&apos;s table opens under its charts and downloads as a CSV for Excel.</>} />
+        <PageHeader title="Reports" description={<>{isAdmin ? "Every project, Live and Demo." : `The Live projects of your region (${me.regions.join(", ") || "none yet"}).`} Read-only. Hover a bar or dot for its figures; each report&apos;s table opens under its charts and downloads as a CSV for Excel.</>} />
         <nav aria-label="Reports" className="flex flex-wrap gap-1.5">
           {[["#budget", "Budget summary"], ["#workflow", "Workflow"], ["#rates", "Rates"]].map(([h, l]) => <a key={h} href={h} className="rounded-full border border-line px-3 py-1 text-sm text-soft hover:border-brand hover:text-brand">{l}</a>)}
         </nav>
@@ -182,7 +182,7 @@ export default async function ReportsPage() {
               <tbody>
                 {budget.map(({ p, change, perAcre }) => (
                   <tr key={p.id} className="border-t border-line">
-                    <td className={td}>{link(p)}{p.kind === "test" && <span className="ml-2 rounded bg-amber-soft px-1.5 py-0.5 text-xs text-amber">Test</span>}</td>
+                    <td className={td}>{link(p)}{p.kind === "test" && <span className="ml-2 rounded bg-amber-soft px-1.5 py-0.5 text-xs text-amber">Demo</span>}</td>
                     <td className={td}>{p.region}{p.location && p.location !== p.region ? <span className="text-soft"> · {p.location} rates</span> : ""}</td>
                     <td className={td}><StatusBadge status={p.status} /></td>
                     <td className={td}><RevTag>{revLabel(p.status, p.last_rev)}</RevTag></td>

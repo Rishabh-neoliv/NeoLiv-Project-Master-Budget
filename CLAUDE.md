@@ -45,8 +45,8 @@ npx jiti scripts/check-template-import.mts    # template upload reader vs the 16
 npx jiti scripts/check-template-v2.mts "<v2 master .xlsx>"  # a version-2 workbook offline: labels, recalc, units, totals, moving a draft, Excel export
 node --env-file=.env.local scripts/check-db.mjs       # tables and buckets exist
 node --env-file=.env.local scripts/check-access.mjs   # RLS (Live/Test, roles, regions) + sign-ups off: 26 checks must pass (makes and removes its own test accounts)
-node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev running: uploads, downloads, deletes in all three stores: 14 checks (own test accounts and Test project)
-node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions: 28 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
+node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev running: uploads, downloads, deletes in all three stores: 16 checks (own test accounts and Demo project)
+node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions, non-master admins on templates: 41 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
 node --env-file=.env.local scripts/test-email.mjs
@@ -54,29 +54,38 @@ node --env-file=.env.local scripts/test-email.mjs
 
 ## Access model and workflow
 
-- **Three roles, two project kinds** (`lib/roles.ts`, migration 0006, agreed 2026-11-18; README has the full table).
-  Roles: **admin** (`profiles.is_admin`; several allowed, at least one always kept), **sub-admin**
-  (`profiles.is_subadmin`, given by admins), **member**. Projects are **Live** or **Test** (`projects.kind`), fixed at
-  creation; only admins create Test, admins and sub-admins create Live; only Test can be deleted (admins).
+- **Roles and project kinds** (`lib/roles.ts`, migrations 0006/0007/0009; README has the full table). Screen names
+  (user, 2026-12-03): **Master admin**, **Admin**, **Regional admin** (code: `subadmin`, `profiles.is_subadmin`),
+  **Member**. Admin = `profiles.is_admin` (several allowed, at least one kept). **Master admin** = an admin with
+  `profiles.is_master` (migration 0009, constraint: master ⇒ admin; `isMasterOf`, `me.is_master`): the only people who
+  see/upload/download/make current master templates, after re-entering their sign-in password (`lib/server/master.ts`:
+  `requireMaster` on every template route, signed httpOnly cookie `nl_master_unlock`, 15 min, 423 = locked;
+  `masterOrRedirect` for the page). Only a master admin gives or removes master admin (with their password; at least
+  one kept); Rishabh is the first. Projects are **Live** or **Demo** (`projects.kind` = "live" / "test"; screens say
+  Demo, `KIND_NAME`; URLs stay /admin/test), fixed at creation; only admins create Demo, admins and regional admins
+  create Live; only Demo can be deleted (admins). People who aren't admins see Demo projects apart: menu item
+  "Demo projects" (`/projects?show=demo`, when they're on one), a Demo tab on Projects, a section on My overview;
+  emails as on Live.
 - **Who sees a project** is RLS (`can_see_project`): admins all; sub-admins the Live projects of **their region**
   (one each, picked when an admin makes them sub-admin; `profiles.regions`, migration 0007, 2026-11-26) + any project they're on; members
   only projects they're on. `requireViewer` applies the same rule (404 otherwise). A project's region (NCR, MMR,
   Alibaug, Nagpur) is picked at creation and never changes (the Location input only picks rates).
 - **Who acts for every department without being on the team** (`actsForAll`): admins on any project, sub-admins on
-  Live ones of their region (recorded as "Admin" / "Sub-admin"). Sub-admins create Live projects only in their region. Everyone else acts as their own departments on their team.
+  Live ones of their region (recorded as "Admin" / "Regional admin"; rows before 2026-12-03 say "Sub-admin"). Sub-admins create Live projects only in their region. Everyone else acts as their own departments on their team.
 - **One sidebar on every page** (`components/side-bar.tsx`, `side-nav.tsx`; user, 2026-11-27: no separate "app" and
   "Admin panel"): **My work** (My overview, Projects, My profile) for everyone, and **Administration**
   (`app/(admin)/admin/`) for staff: admins see Admin dashboard (`/admin`, was "Overview"), Team members (+ a page per
-  member, `members/[id]`), Live projects, Test projects, Master templates, Reports, Roles & access, Settings (Security
+  member, `members/[id]`), Live projects, Demo projects, Master templates (master admins only), Reports, Roles & access, Settings (Security
   and setup + app info); sub-admins see Admin dashboard (Live only), Team members, Live projects, Reports (their
   region's Live projects), Roles & access (`staffOrRedirect` / `adminOrRedirect` in `lib/server/admin-guard.ts`).
   **My overview** (`/overview`) is everyone's landing page. Every top bar has a search box (`/api/search`) and a bell
   (`/api/notifications`, from activity; "seen" is remembered per browser, no table: user, 2026-11-27).
+  Master templates shows only to master admins.
 - **Only admins and sub-admins invite people** (user, 2026-11-27, reversing "any member can add people" of
   2026-11-18): Administration → Team members (`UsersAdmin`); `POST /api/admin/users` and the "link" action refuse
   ordinary members; `/members` forwards staff to Team members and everyone else to My overview. They get the sign-up
-  link back (a link signs whoever opens it in). Sub-admins get links for, edit (name, department), and
-  remove/restore, ordinary members only; admin and sub-admin roles are
+  link back (a link signs whoever opens it in). Sub-admins get links for (⋯ → Reset password) and
+  remove/restore ordinary members only (no edit pop-up on the list since 2026-12-03, user; the PATCH route stays); admin and sub-admin roles are
   changed by admins only. The invite form can also set the department (anyone), the role (admins), the projects
   and their department on each (admins any project, sub-admins Live ones of their region: `actsForAll`), and skip the
   email (admins and sub-admins; the approved wording never changes).
@@ -98,7 +107,7 @@ node --env-file=.env.local scripts/test-email.mjs
 - Changes need a place on the team or `actsForAll` (`requireMember`): anyone on the team, any department, can edit the open draft,
   rates and files at any stage (`canEditDraft`); Submit and workflow steps stay with whose turn it is (`canSubmit`,
   `ACTIONS`). User's decision, 2026-11-13. The screen sends only changed fields, so parallel edits don't clash.
-- **Master templates** (Admin panel): admins upload a new master .xlsx; the model is built in the app
+- **Master templates** (Admin panel): master admins upload a new master .xlsx; the model is built in the app
   (`lib/template-import.ts`, matches the old exporter on all 16 legacy templates) and refused unless every formula
   recalculates exactly like Excel and the input sheets' labels are unchanged. The input form (sections, options)
   and the rate tables' columns are hand-made and carried over from the current template: new input rows need a
@@ -152,7 +161,7 @@ app/(app)/projects/...         member app: list, project page (project-view.tsx 
 app/(app)/profile, members     My profile (name, department, password, my projects); /members only forwards (see above)
 components/side-bar.tsx        the one sidebar (My work + Administration), used by both layouts
 lib/departments.ts             company departments for My profile (PROVISIONAL list until the user confirms it)
-lib/roles.ts                   admin / sub-admin / member, Live / Test: who sees, creates, deletes, acts for all
+lib/roles.ts                   master admin / admin / regional admin (subadmin) / member, Live / Demo (test): who sees, creates, deletes, acts for all
 app/(admin)/admin/...          admin panel: overview, members (+ [id]), live/ and test/ (lists + new), templates,
                                reports, access (roles explained), settings
 app/api/...                    projects, drafts, actions, team, rates, files, extract, admin users, auth, email feed,
@@ -160,6 +169,7 @@ app/api/...                    projects, drafts, actions, team, rates, files, ex
 lib/members.ts                 a member as the people pages show them (status, link expiry); lib/server/members.ts builds it
 components/member-access-dialogs.tsx  Change role (preview) and Manage project access pop-ups
 lib/server/audit.ts            writes the read-only role activity log
+lib/server/master.ts           master admin lock: password re-check, 15-minute unlock cookie, requireMaster
 lib/rate-analysis.ts           the Rate analysis tab's calculation (pairs lines by row on the same layout)
 lib/budget.ts, lib/workflow.ts shared logic (browser and server)
 lib/template-import.ts         reads a master .xlsx into a model (Admin panel → Master templates); lib/server/templates.ts checks it
@@ -167,7 +177,7 @@ lib/template-forms.ts          the version-2 input form (Project Inputs), its ex
 lib/sheet-links.ts             from the template's formulas: what each input feeds (form descriptions), Consideration per rate line
 lib/server/                    data access, freeze, workbook, extract (Excel exact read + Claude), email
 lib/engine/                    original engine (see hard rules)
-supabase/migrations/           0001–0008 run (0008, access levels + audit log: 2026-12-01)
+supabase/migrations/           0001–0009 run (0009, master admin: 2026-12-03)
 scripts/                       setup, checks, test helpers
 docs/                          email guides, WORKLOG.md
 ```

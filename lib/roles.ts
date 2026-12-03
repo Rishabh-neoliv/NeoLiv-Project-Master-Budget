@@ -1,8 +1,8 @@
 // Who can do what (agreed with Rishabh on 2026-11-18). One place for the rules, used by the API, the pages and the
 // checks; the database's row-level security (migration 0006) mirrors the "who can see" part.
 //
-//   admin      everything: every project (Live and Test), people, admins and sub-admins, master templates
-//   sub-admin  the Live projects of their regions (set by an admin; migration 0007, 2026-11-26), with full control
+//   admin      everything: every project (Live and Demo), people, admins and regional admins, master templates
+//   regional admin  the Live projects of their regions (set by an admin; migration 0007, 2026-11-26), with full control
 //              (team, any department's step); creates Live projects in those regions; adds people (gets the
 //              sign-up link), removes / restores ordinary members; Admin panel: Overview, Team members, Live
 //              projects. Other projects only if on their team, like a member.
@@ -12,24 +12,36 @@ export type Kind = "live" | "test";
 /** A project's region, picked when it's created and fixed: the four locations the master budget has rates for. */
 export const REGIONS = ["NCR", "MMR", "Alibaug", "Nagpur"] as const;
 export type Region = (typeof REGIONS)[number];
-/** A sub-admin's regions (profiles.regions); empty for anyone else. */
+/** A regional admin's regions (profiles.regions); empty for anyone else. */
 export const regionsOf = (p: { regions?: unknown } | null | undefined): string[] => (Array.isArray(p?.regions) ? (p.regions as string[]) : []);
-export const ROLE_NAME: Record<Role, string> = { admin: "Admin", subadmin: "Sub-admin", member: "Member" };
+export const ROLE_NAME: Record<Role, string> = { admin: "Admin", subadmin: "Regional admin", member: "Member" };
+
+// ---- master admin (migration 0009, agreed 2026-12-03): an admin who also handles the master templates (the master
+// Excel with the rates): sees, uploads, downloads and makes them current, after re-entering their password
+// (lib/server/master.ts, 15 minutes). Only a master admin makes another admin a master admin or takes it away, and
+// there is always at least one.
+export const MASTER_NAME = "Master admin";
+export const isMasterOf = (p: { is_admin?: boolean | null; is_master?: boolean | null } | null | undefined) => !!p?.is_admin && !!p?.is_master;
+/** The role as people see it: "Master admin", "Admin", "Regional admin" or "Member". */
+export const roleLabel = (p: { is_admin?: boolean | null; is_subadmin?: boolean | null; is_master?: boolean | null } | null | undefined) =>
+  isMasterOf(p) ? MASTER_NAME : ROLE_NAME[roleOf(p)];
+/** Project kinds as people see them: kind "test" in the database is a Demo project on screen (user, 2026-12-03). */
+export const KIND_NAME: Record<"live" | "test", string> = { live: "Live", test: "Demo" };
 
 export const roleOf = (p: { is_admin?: boolean | null; is_subadmin?: boolean | null } | null | undefined): Role =>
   p?.is_admin ? "admin" : p?.is_subadmin ? "subadmin" : "member";
 export const kindOf = (p: { kind?: string | null } | null | undefined): Kind => (p?.kind === "test" ? "test" : "live");
 
-/** Admins and sub-admins: the Administration pages, inviting people (with the sign-up link handed back), removing members. */
+/** Admins and regional admins: the Administration pages, inviting people (with the sign-up link handed back), removing members. */
 export const isStaff = (role: Role) => role !== "member";
-/** A sub-admin's reach: Live projects in one of their regions. */
+/** A regional admin's reach: Live projects in one of their regions. */
 const subadminReach = (role: Role, kind: Kind, region: string, regions: string[]) => role === "subadmin" && kind === "live" && regions.includes(region);
 /** Can this person see the project at all? */
 export const canSeeProject = (role: Role, kind: Kind, onTeam: boolean, region: string, regions: string[]) => role === "admin" || onTeam || subadminReach(role, kind, region, regions);
-/** Acts for every department on this project, team or not (an admin anywhere, a sub-admin on Live projects of their regions). */
+/** Acts for every department on this project, team or not (an admin anywhere, a regional admin on Live projects of their regions). */
 export const actsForAll = (role: Role, kind: Kind, region: string, regions: string[]) => role === "admin" || subadminReach(role, kind, region, regions);
 export const canCreateProject = (role: Role, kind: Kind, region: string, regions: string[]) => role === "admin" || subadminReach(role, kind, region, regions);
-/** Only Test projects can be deleted, and only by an admin. Live projects are never deleted. */
+/** Only Demo projects can be deleted, and only by an admin. Live projects are never deleted. */
 export const canDeleteProject = (role: Role, kind: Kind) => role === "admin" && kind === "test";
 
 // ---- project access levels (project_members.access, migration 0008; agreed 2026-11-27)
@@ -46,7 +58,7 @@ export const accessOf = (row: { access?: string | null }): Access => (row.access
 
 // ---- each role in a few words (role cards and the role pop-up)
 export const ROLE_POINTS: Record<Role, string[]> = {
-  admin: ["Sees and acts on every project, Live and Test.", "Creates Live and Test projects; deletes Test ones.", "Manages people and their roles; uploads master templates.", "Reads role activity and Settings."],
+  admin: ["Sees and acts on every project, Live and Demo.", "Creates Live and Demo projects; deletes Demo ones.", "Manages people and their roles (a master admin also handles the master templates).", "Reads role activity and Settings."],
   subadmin: ["Handles one region: its Live projects, with full control.", "Creates Live projects in that region.", "Invites people; edits, removes and restores ordinary members.", "Other projects only if on their team."],
   member: ["Sees only the projects they're on the team of.", "Edits drafts, rates and files there (Edit or Manage).", "Takes workflow steps on their department's turn.", "Doesn't invite people."],
 };
@@ -60,11 +72,11 @@ export const PERMISSIONS: [what: string, can: Record<Role, Can>][] = [
   ["Take workflow steps", { admin: "Any department", subadmin: "Region's Live: any department", member: "Own department's turn" }],
   ["Change a project's team", { admin: true, subadmin: "Region's Live", member: "As Base Line or Manage" }],
   ["Create Live projects", { admin: true, subadmin: "Own region", member: false }],
-  ["Create and delete Test projects", { admin: true, subadmin: false, member: false }],
+  ["Create and delete Demo projects", { admin: true, subadmin: false, member: false }],
   ["Invite people, send sign-up links", { admin: true, subadmin: true, member: false }],
   ["Edit, remove and restore members", { admin: true, subadmin: "Ordinary members", member: false }],
-  ["Change roles (admin, sub-admin)", { admin: true, subadmin: false, member: false }],
+  ["Change roles (admin, regional admin)", { admin: true, subadmin: false, member: false }],
   ["Reports", { admin: "All projects", subadmin: "Region's Live", member: false }],
-  ["Upload master templates", { admin: true, subadmin: false, member: false }],
+  ["Master templates (see, upload, make current)", { admin: "Master admin only", subadmin: false, member: false }],
   ["Settings and role activity", { admin: true, subadmin: false, member: false }],
 ];

@@ -24,7 +24,7 @@ export async function listMembers(): Promise<Member[]> {
     const a = authById.get(p.id);
     const removed = !!a?.banned_until && new Date(a.banned_until) > new Date();
     return {
-      id: p.id, name: p.name, email: p.email, isAdmin: !!p.is_admin, isSubadmin: !p.is_admin && !!p.is_subadmin, regions: Array.isArray(p.regions) ? (p.regions as string[]) : [], department: (p.department as string | undefined) ?? "",
+      id: p.id, name: p.name, email: p.email, isAdmin: !!p.is_admin, isSubadmin: !p.is_admin && !!p.is_subadmin, isMaster: !!p.is_admin && !!p.is_master, regions: Array.isArray(p.regions) ? (p.regions as string[]) : [], department: (p.department as string | undefined) ?? "",
       status: removed ? "removed" : a?.last_sign_in_at ? "active" : "invited",
       lastSignIn: a?.last_sign_in_at ?? null,
       // the latest sign-up link sent to them (first invite or "New link"); links work once and expire after an hour
@@ -38,7 +38,7 @@ export async function listMembers(): Promise<Member[]> {
 }
 
 /** The projects someone may put a new member on from the invite form: the ones they act for every department on
- *  (admins every project, sub-admins the Live projects of their region: lib/roles.ts actsForAll). */
+ *  (admins every project, regional admins the Live projects of their region: lib/roles.ts actsForAll). */
 export async function inviteProjects(me: { role: Role; regions: string[] }): Promise<InviteProject[]> {
   if (!isStaff(me.role)) return [];
   const { data } = await createAdminClient().from("projects").select("id, name, kind, region").order("name");

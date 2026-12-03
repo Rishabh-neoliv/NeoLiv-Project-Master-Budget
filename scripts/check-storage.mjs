@@ -1,6 +1,7 @@
 // Checks file storage end to end through the running app (lib/server/storage.ts, Azure move stage 1, 2026-12-01):
 // project files (upload link, browser upload, download, delete, a fake file refused), a frozen R0 workbook (stored,
-// downloads), master templates (download, a non-workbook upload refused), and deleting a Test project.
+// downloads), master templates (locked until the master admin's password, download, a non-workbook upload refused),
+// and deleting a Test project.
 // Run it again on Azure move day against the new site.
 //   npm run dev   (in another terminal), then:
 //   node --env-file=.env.local scripts/check-storage.mjs [http://localhost:3000]
@@ -41,13 +42,15 @@ try {
     if (Object.keys(flags).length) await admin.from("profiles").update(flags).eq("id", data.user.id);
     return { id: data.user.id, email };
   };
-  const lead = await mk("baseline"), boss = await mk("admin", { is_admin: true });
+  // master templates need a master admin (migration 0009) who unlocked them with their password
+  const lead = await mk("baseline"), boss = await mk("admin", { is_admin: true, is_master: true });
   const { data: tpl } = await admin.from("templates").select("stamp").eq("is_current", true).single();
   const { data: p, error: pe } = await admin.from("projects").insert({ name: `Storage check ${stamp}`, region: "NCR", template: tpl.stamp, kind: "test" }).select("id").single();
   if (pe) throw pe; P = p.id;
   const { error: te } = await admin.from("project_members").insert({ project_id: P, user_id: lead.id, dept: "BD", access: "edit" });
   if (te) throw te;
-  const [cLead, cBoss] = [await cookieFor(lead.email), await cookieFor(boss.email)];
+  const cLead = await cookieFor(lead.email);
+  let cBoss = await cookieFor(boss.email);
 
   // 1. a real (tiny) PDF: link, browser-style PUT, done, download, delete
   const pdf = new TextEncoder().encode("%PDF-1.4\n% storage check\n%%EOF\n");
@@ -78,9 +81,16 @@ try {
   const r0 = await api(cLead, "GET", `/api/projects/${P}/versions/0/download`);
   check("Revisions: R0 downloads as an .xlsx", r0.status === 200 && r0.buf[0] === 0x50 && r0.buf[1] === 0x4b, `status ${r0.status}`);
 
-  // 4. templates: current template downloads (admin); an upload of a non-workbook is refused and removed
+  // 4. templates: locked until the master admin enters their password; then the current template downloads and an
+  //    upload of a non-workbook is refused and removed
+  const locked = await api(cBoss, "GET", `/api/admin/templates/${encodeURIComponent(tpl.stamp)}`);
+  check("Templates: locked until the password is entered (423)", locked.status === 423, `status ${locked.status}`);
+  const un = await api(cBoss, "POST", "/api/admin/templates/unlock", { password: pw });
+  const unlockCookie = (un.headers.get("set-cookie") ?? "").match(/nl_master_unlock=[^;]+/)?.[0];
+  check("Templates: the master admin unlocks with their password", un.status === 200 && !!unlockCookie, `status ${un.status} ${JSON.stringify(un.json)}`);
+  if (unlockCookie) cBoss += `; ${unlockCookie}`;
   const t = await api(cBoss, "GET", `/api/admin/templates/${encodeURIComponent(tpl.stamp)}`);
-  check("Templates: current template downloads as an .xlsx (admin)", t.status === 200 && t.buf[0] === 0x50 && t.buf[1] === 0x4b, `status ${t.status}`);
+  check("Templates: current template downloads as an .xlsx (master admin)", t.status === 200 && t.buf[0] === 0x50 && t.buf[1] === 0x4b, `status ${t.status}`);
   const l3 = (await api(cBoss, "POST", `/api/admin/templates`, { action: "start", name: "x.xlsx", size: 20 })).json;
   check("Templates: upload link handed out (old uploads tidied)", !!l3?.url, JSON.stringify(l3));
   const up3 = await fetch(l3.url, { method: "PUT", headers: l3.headers, body: new Blob([new TextEncoder().encode("not a workbook at all")]) });

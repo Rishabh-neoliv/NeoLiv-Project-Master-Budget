@@ -1,5 +1,5 @@
 // The sidebar on every signed-in page, app and admin alike (user, 2026-11-27): the app's name, the menu (My work, and
-// Administration for admins and sub-admins: components/side-nav.tsx), the master template in use, and who you are →
+// Administration for admins and regional admins: components/side-nav.tsx), the master template in use, and who you are →
 // My profile, Sign out. On narrow screens it's a compact header. The session is read inside <Suspense>, once per page.
 import { cache, Suspense } from "react";
 import Link from "next/link";
@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { Initials } from "@/components/initials";
 import { SideNav } from "@/components/side-nav";
 import { SignOutButton } from "@/components/sign-out-button";
-import { isStaff, ROLE_NAME, roleOf } from "@/lib/roles";
+import { isMasterOf, isStaff, roleLabel, roleOf } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";
 import { APP_VERSION } from "@/lib/version";
 
@@ -16,16 +16,18 @@ const me = cache(async () => {
   const { data } = await supabase.auth.getClaims();
   const uid = data?.claims?.sub as string | undefined;
   if (!uid) redirect("/login");
-  const [{ data: profile }, { data: tpl }] = await Promise.all([
+  const [{ data: profile }, { data: tpl }, { count: demos }] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", uid).single(),
     supabase.from("templates").select("modified, stamp").eq("is_current", true).maybeSingle(),
+    // Demo projects this person can see (row-level security): the menu shows them a Demo projects item
+    supabase.from("projects").select("id", { count: "exact", head: true }).eq("kind", "test"),
   ]);
-  return { profile, role: roleOf(profile), tpl };
+  return { profile, role: roleOf(profile), tpl, demo: (demos ?? 0) > 0 };
 });
 
 async function Nav() {
-  const { role } = await me();
-  return <SideNav role={role} />;
+  const { role, profile, demo } = await me();
+  return <SideNav role={role} master={isMasterOf(profile)} demo={demo} />;
 }
 
 async function Who() {
@@ -37,7 +39,7 @@ async function Who() {
       <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3 md:grid md:pt-4">
         <Link href="/profile" title="My profile" className="flex min-w-0 items-center gap-2.5 text-sm hover:underline">
           <Initials name={profile?.name || profile?.email || "?"} />
-          <span className="min-w-0"><span className="block truncate font-medium text-white">{profile?.name}</span><span className="hidden truncate text-white/60 md:block">{profile?.email}</span>{isStaff(role) && <span className="hidden text-xs text-[#7fd9c6] md:block">{ROLE_NAME[role]}</span>}</span>
+          <span className="min-w-0"><span className="block truncate font-medium text-white">{profile?.name}</span><span className="hidden truncate text-white/60 md:block">{profile?.email}</span>{isStaff(role) && <span className="hidden text-xs text-[#7fd9c6] md:block">{roleLabel(profile)}</span>}</span>
         </Link>
         <div className="[&_button]:text-white/80 [&_button:hover]:bg-white/10 [&_button:hover]:text-white"><SignOutButton /></div>
       </div>

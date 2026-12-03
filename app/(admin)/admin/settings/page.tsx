@@ -45,7 +45,7 @@ function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
 const H2 = ({ children }: { children: React.ReactNode }) => <h2 className="text-sm font-semibold uppercase tracking-wider text-soft">{children}</h2>;
 
 export default async function SettingsPage({ searchParams }: PageProps<"/admin/settings">) {
-  await adminOrRedirect();
+  const me = await adminOrRedirect();
   const sp = await searchParams;
   const tab: Tab = TABS.some(([t]) => t === sp.tab) ? (sp.tab as Tab) : "general";
   const db = createAdminClient();
@@ -115,7 +115,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
           <H2>What sends an email</H2>
           <Facts rows={[
             ["Each workflow step", "One email: the department that acts next in To (an approval: the whole team), the person who took the step in Cc. Starting design or operations work sends none."],
-            ["Invites and new sign-up links", "One email to the person, unless an admin or sub-admin chose to send the link themselves."],
+            ["Invites and new sign-up links", "One email to the person, unless an admin or regional admin chose to send the link themselves."],
             ["Forgot password", "A reset link to the person."],
             ["No email", "Project created, someone added to a team, a role or access change."],
           ]} />
@@ -179,7 +179,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
               </tbody>
             </table>
           </div>
-          <p className="text-sm"><Link href="/admin/templates" className="text-brand hover:underline">Master templates: upload a new one, make one current, download →</Link></p>
+          {me.master ? <p className="text-sm"><Link href="/admin/templates" className="text-brand hover:underline">Master templates: upload a new one, make one current, download →</Link></p>
+            : <p className="text-sm text-soft">Uploading, downloading and switching master templates is for master admins.</p>}
         </section>
       </div>
     );
@@ -202,8 +203,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
     ]);
     const nameOf = new Map((people ?? []).map((p) => [p.id as string, p.name as string]));
     const num = (v: unknown, d = 4) => (typeof v === "number" ? +v.toFixed(d) : null);
-    const projectRows: CsvCell[][] = (projects ?? []).map((p) => [p.name, kindOf(p) === "test" ? "Test" : "Live", p.region, p.location, STATUS[p.status as Status]?.[0] ?? p.status, revLabel(p.status as Status, p.last_rev), num(p.acre, 2), num(p.base_total), num(p.grand_total), fmtDateTime(p.created_at), p.created_by ? nameOf.get(p.created_by) ?? "Former member" : "", fmtDateTime(p.updated_at)]);
-    const memberRows: CsvCell[][] = members.map((m) => [m.name, m.email, m.department, ROLE_NAME[memberRole(m)], m.regions.join(", "), m.status === "invited" && linkExpired(m) ? "Invited (link expired)" : m.status, m.lastSignIn ? fmtDateTime(m.lastSignIn) : "", m.projects]);
+    const projectRows: CsvCell[][] = (projects ?? []).map((p) => [p.name, kindOf(p) === "test" ? "Demo" : "Live", p.region, p.location, STATUS[p.status as Status]?.[0] ?? p.status, revLabel(p.status as Status, p.last_rev), num(p.acre, 2), num(p.base_total), num(p.grand_total), fmtDateTime(p.created_at), p.created_by ? nameOf.get(p.created_by) ?? "Former member" : "", fmtDateTime(p.updated_at)]);
+    const memberRows: CsvCell[][] = members.map((m) => [m.name, m.email, m.department, (m.isMaster ? "Master admin" : ROLE_NAME[memberRole(m)]), m.regions.join(", "), m.status === "invited" && linkExpired(m) ? "Invited (link expired)" : m.status, m.lastSignIn ? fmtDateTime(m.lastSignIn) : "", m.projects]);
     const j = (v: unknown) => (v ? JSON.stringify(v) : "");
     const logRows: CsvCell[][] = (log ?? []).map((r) => [fmtDateTime(r.at), r.kind, r.action, r.target_name, r.target_email, r.actor_name, r.project_name, j(r.before), j(r.after), r.reason, r.status, r.detail]);
     const card = "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-sheet p-4";

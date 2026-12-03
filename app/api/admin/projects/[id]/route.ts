@@ -11,7 +11,7 @@ export async function DELETE(_req: Request, ctx: RouteContext<"/api/admin/projec
     const { db, me } = await requireAdmin();
     const { data: p } = await db.from("projects").select("id, name, kind").eq("id", id).maybeSingle();
     if (!p) throw new HttpError(404, "Project not found.");
-    if (!canDeleteProject(me.role, kindOf(p))) throw new HttpError(403, "Live projects can't be deleted. Only Test projects can.");
+    if (!canDeleteProject(me.role, kindOf(p))) throw new HttpError(403, "Live projects can't be deleted. Only Demo projects can.");
 
     // stored files first (the rows go with the project): revision workbooks and uploaded documents
     const { data: versions } = await db.from("versions").select("xlsx_path").eq("project_id", id);

@@ -1,6 +1,6 @@
-// /members: the people list now lives in Administration → Team members, for admins and sub-admins only (user,
+// /members: the people list now lives in Administration → Team members, for admins and regional admins only (user,
 // 2026-11-27: ordinary members no longer see the list or invite people). Old links and bookmarks land in the right
-// place: admins and sub-admins on Team members, everyone else on My overview.
+// place: admins and regional admins on Team members, everyone else on My overview.
 import { redirect } from "next/navigation";
 import { isStaff, roleOf } from "@/lib/roles";
 import { createClient } from "@/lib/supabase/server";

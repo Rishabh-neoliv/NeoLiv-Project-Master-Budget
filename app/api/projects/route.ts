@@ -1,5 +1,5 @@
 // POST /api/projects: create a project (Base Line draft R0) with its team. Live projects are created by admins and
-// sub-admins, Test projects by admins only (from the Admin panel's tabs); the type never changes afterwards.
+// regional admins, Demo projects by admins only (from the Admin panel's tabs); the type never changes afterwards.
 import { z } from "zod";
 import { isNum, snapshot, startInputs } from "@/lib/budget";
 import { errorResponse, HttpError, readJson, loadModel, requireUser } from "@/lib/server/data";
@@ -21,8 +21,8 @@ export async function POST(req: Request) {
     const team = [...new Map(body.team.map((t) => [`${t.user_id}|${t.dept}`, t])).values()];
     const missing = DEPTS.filter((d) => !team.some((t) => t.dept === d));
     if (missing.length) throw new HttpError(400, `Add someone for ${missing.map(dn).join(", ")}.`);
-    if (!canCreateProject(me.role, body.kind, body.region, me.regions)) throw new HttpError(403, body.kind === "test" ? "Only an admin can create a Test project."
-      : me.role === "subadmin" ? `You can create projects only in your region (${me.regions.join(", ") || "none yet: ask an admin"}).` : "Only an admin or sub-admin can create a project.");
+    if (!canCreateProject(me.role, body.kind, body.region, me.regions)) throw new HttpError(403, body.kind === "test" ? "Only an admin can create a Demo project."
+      : me.role === "subadmin" ? `You can create projects only in your region (${me.regions.join(", ") || "none yet: ask an admin"}).` : "Only an admin or regional admin can create a project.");
     await assertActiveMembers(db, team.map((t) => t.user_id));
 
     const { data: dupe } = await db.from("projects").select("id").ilike("name", body.name).maybeSingle();

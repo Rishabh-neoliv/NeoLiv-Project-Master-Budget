@@ -1,6 +1,6 @@
 // PUT /api/projects/:id/team  { team: [{ user_id, dept, access? }], reason? }
 // Changes who works on the project, in which department, and at which level (Edit / View only / Manage, migration
-// 0008). Allowed for its Base Line team, anyone with Manage on it, admins on any project and sub-admins on Live ones of
+// 0008). Allowed for its Base Line team, anyone with Manage on it, admins on any project and regional admins on Live ones of
 // their region (lib/roles.ts). Every department keeps at least one person at Edit or Manage. A row sent without
 // `access` keeps the level it has (new rows start at Edit). Each change goes into the project's history and the
 // read-only audit log.
@@ -22,7 +22,7 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/projects/[id]/te
     const { id } = await ctx.params;
     const { db, me, project, team: before, canManageTeam, deptLabel } = await requireMember(id);
     who = { db, me, project };
-    if (!canManageTeam) throw new HttpError(403, "Only the project's Base Line team, someone with Manage access, an admin, or (Live) the region's sub-admin can change its team.");
+    if (!canManageTeam) throw new HttpError(403, "Only the project's Base Line team, someone with Manage access, an admin, or (Live) the region's regional admin can change its team.");
     const body = Body.parse(await readJson(req));
     const key = (t: { user_id: string; dept: string }) => `${t.user_id}|${t.dept}`;
     const was = new Map(before.map((t) => [key(t), t]));

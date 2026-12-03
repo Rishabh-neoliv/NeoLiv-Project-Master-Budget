@@ -32,7 +32,7 @@ export default async function ProfilePage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="My profile" description={<>Your details in NeoLiv Master Budget.{isStaff(roleOf(me)) ? ` You are ${roleOf(me) === "admin" ? "an admin" : "a sub-admin"}.` : ""}</>} />
+      <PageHeader title="My profile" description={<>Your details in NeoLiv Master Budget.{isStaff(roleOf(me)) ? ` You are ${roleOf(me) === "admin" ? "an admin" : "a regional admin"}.` : ""}</>} />
       <div className="grid max-w-3xl gap-6">
       <ProfileForm name={me?.name ?? ""} department={(me?.department as string | undefined) ?? ""} email={me?.email ?? user.email ?? ""} microsoft={microsoft} />
       <section className="grid gap-3 rounded-xl border border-line bg-sheet p-5">

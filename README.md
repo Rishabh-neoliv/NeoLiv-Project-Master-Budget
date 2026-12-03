@@ -21,33 +21,44 @@ The live OneDrive app (`NeoLiv Project Master Budget\NeoLiv Master Budget.html`)
 
 ## People and access
 
-Three roles (lib/roles.ts, migration 0006; agreed with Rishabh on 2026-11-18), and two kinds of project:
-**Live** (real work, can never be deleted) and **Test** (for trying things out, can be deleted). A project's kind is
-set when it is created and never changes.
+Four roles (lib/roles.ts; migrations 0006, 0007 and 0009; names agreed with Rishabh on 2026-12-03), and two kinds of
+project: **Live** (real work, can never be deleted) and **Demo** (for trying things out, can be deleted; stored as
+kind "test"). A project's kind is set when it is created and never changes.
 
-| | Admin | Sub-admin | Member |
-|---|---|---|---|
-| See Live projects | all | those of their region (one, picked by an admin when making them sub-admin) | only the ones they're on |
-| See Test projects | all | only the ones they're on | only the ones they're on |
-| Create a project | Live and Test | Live, in their region | no |
-| Delete a project | Test only | no | no |
-| Edit drafts, take workflow steps | any project, any department | Live projects of their region, any department; Test ones they're on, as their department | their projects, as their department |
-| Change a project's team | any | Live projects of their region | as Base Line |
-| Add people | yes, gets the sign-up link | yes, gets the sign-up link | yes, the link goes only by email |
-| Remove / restore people | anyone but the last admin | ordinary members only | no |
-| Make or remove admins and sub-admins | yes | no | no |
-| Admin panel | Overview (with Security and setup), Team members, Live projects, Test projects, Master templates | Overview (Live only), Team members, Live projects | no |
+| | Master admin | Admin | Regional admin | Member |
+|---|---|---|---|---|
+| See Live projects | all | all | those of their region (one, picked by an admin) | only the ones they're on |
+| See Demo projects | all | all | only the ones they're on (shown apart) | only the ones they're on (shown apart) |
+| Create a project | Live and Demo | Live and Demo | Live, in their region | no |
+| Delete a project | Demo only | Demo only | no | no |
+| Edit drafts, take workflow steps | any project, any department | any project, any department | Live projects of their region, any department; Demo ones they're on, as their department | their projects, as their department |
+| Change a project's team | any | any | Live projects of their region | as Base Line or Manage |
+| Add people | yes | yes | yes (members) | no |
+| Remove / restore people | anyone but the last admin | anyone but the last admin | ordinary members only | no |
+| Make or remove admins and regional admins | yes | yes | no | no |
+| Make or remove master admins | yes, with their password | no | no | no |
+| Master templates (see, upload, download, make current) | yes, after re-entering their password (open 15 min) | no | no | no |
+
+- **Master admin** = an admin who also handles the master templates (they hold every location's master rates). The
+  page asks for the password they sign in with and stays open 15 minutes ("Lock now" closes it); the server checks
+  every template request (`lib/server/master.ts`). Only a master admin makes someone master admin or takes it away,
+  confirmed with their password, and at least one always stays. Rishabh is the first (migration 0009). Every change
+  and every wrong-password attempt is in Roles & access → Role activity.
+- **Demo projects** are shown apart for people who aren't admins: a **Demo projects** item in the menu (when they're
+  on one), a Demo tab on Projects, and their own section on My overview. Emails work as on Live projects.
 
 - **Admins** (now Rishabh.soni.ext@neoliv.in and Shobha Shetty) use the **Admin panel** (`/admin`, its own layout):
   - **Overview:** projects and who has access, plus **Security and setup** (open sign-up off? Microsoft sign-in on?
-    how emails go out, app address, AI reading), each red item with its fix. Sub-admins see Live projects only and
+    how emails go out, app address, AI reading), each red item with its fix. Regional admins see Live projects only and
     no setup checks.
   - **Team members:** add someone (with Microsoft sign-in on they can sign in straight away; the link is a
     password fallback), new link, remove or restore, see how each person signs in (Microsoft / Password),
-    **Make admin** / **Remove admin** (always leaves at least one) and **Make sub-admin** / **Remove sub-admin**.
-  - **Live projects** and **Test projects:** the list with teams, and **New Live project** / **New Test project**.
-    Test projects have a **Delete** button (two presses; removes its versions and files too).
-  - **Master templates:** upload a new master workbook (.xlsx). The app reads it, recalculates every formula and
+    **Change role… (Member, Regional admin, Admin, Master admin; with a permission preview), Project access…,
+    **Reset password** (a one-time sign-in link to set a new password; "Resend invite link" for someone who hasn't
+    signed in yet), Remove / Restore, all in the ⋯ menu on the row.
+  - **Live projects** and **Demo projects:** the list with teams, and **New Live project** / **New Demo project**.
+    Demo projects have a **Delete** button (two presses; removes its versions and files too).
+  - **Master templates** (master admins, after their password): upload a new master workbook (.xlsx). The app reads it, recalculates every formula and
     checks it gives exactly what Excel saved, then shows what changes (each rate, old → new, and the effect on a
     sample project) before **Add and make current**. Older templates stay listed: download one, or make it current
     again. New projects use the current template; open drafts get "Move to the new template". A workbook whose
@@ -58,16 +69,16 @@ set when it is created and never changes.
   revision, status, last change), recent changes on them (each person in their colour) and a few counts.
 - **My profile** (click your name in the top bar): change your name, department and password, see your username
   and your projects with your role in each. The department list is in lib/departments.ts.
-- **Only admins and sub-admins add people** (Administration → Team members; since 27 Nov 2026). Ordinary members
+- **Only admins and regional admins add people** (Administration → Team members; since 27 Nov 2026). Ordinary members
   don't see the people list. (Before: any member could add people, by email only, and **Resend invite** to someone who
   hasn't signed in yet.
 - **Sign-in:** email + password, and "Sign in with Microsoft" with a NeoLiv account once set up
   (docs/Microsoft sign-in.md). Only people who were added can get in.
-- **Admins (any project) and sub-admins (Live projects) can do everything a team member can** without being on the
+- **Admins (any project) and regional admins (Live projects of their region) can do everything a team member can** without being on the
   team: edit drafts, take any department's workflow step, change the team. The history records these as "Admin" /
-  "Sub-admin".
+  "Regional admin".
 - **Departments are per project.** Whoever creates a project picks who is Base Line, Design, Operations and
-  Management on it (one person may cover several). Base Line (or an admin / sub-admin) can change the team later on
+  Management on it (one person may cover several). Base Line (or an admin / regional admin) can change the team later on
   the Team tab.
 - **On a project's team**, anyone from any department can change the open draft (inputs, rates, files) at any
   stage; **Submit** and the workflow steps stay with the department whose turn it is, and Management approves.
@@ -96,16 +107,16 @@ app/
   (app)/overview/                          My overview (landing page)
   (app)/projects/                          project list, project page (tabs)
   (app)/members, profile/                  /members forwards to Team members (staff) or My overview; My profile
-  (admin)/admin/                           admin panel: overview + setup status, members, live/, test/ (+ new), templates
+  (admin)/admin/                           admin panel: overview + setup status, members, live/, test/ (Demo, + new), templates
   api/projects/...                         create, save/submit draft, workflow actions, team, rates, files, Excel
-  api/admin/users                          add people, links, remove/restore, admin and sub-admin roles
-  api/admin/projects/[id]                  delete a Test project (admins)
+  api/admin/users                          add people, links, remove/restore, roles (master admin: lib/server/master.ts)
+  api/admin/projects/[id]                  delete a Demo project (admins)
 components/                                budget table, assumptions form, badges
 lib/
   engine/                                  original engine + Excel builder (do not edit casually)
   budget.ts                                snapshot, rowKind, marks... (shared by browser and server)
   workflow.ts                              statuses, who can do what, email rules
-  roles.ts                                 admin / sub-admin / member, Live / Test: who sees and does what
+  roles.ts                                 master admin / admin / regional admin / member, Live / Demo: who sees and does what
   server/                                  server-only: data access, freeze, workbook, email
   supabase/                                browser, server and admin clients
 supabase/migrations/0001_init.sql          tables, access rules, storage buckets

@@ -54,8 +54,8 @@ function Group({ group: { title, rows, highlight = false, test = false } }: { gr
               <ClickableRow key={p.id} href={`/projects/${p.id}`} label={`Open ${p.name}`} className="border-t border-line">
                 <td className="px-4 py-3">
                   <Link href={`/projects/${p.id}`} className="font-semibold text-brand hover:underline">{p.name}</Link>
-                  {/* the Test tag only where Test projects sit among others (Waiting for you); the Test projects section says it already */}
-                  {p.kind === "test" && !test && <span className="ml-2 rounded bg-amber-soft px-1.5 py-0.5 text-xs font-medium text-amber">Test</span>}
+                  {/* the Demo tag only where Demo projects sit among others (Waiting for you); the Demo projects section says it already */}
+                  {p.kind === "test" && !test && <span className="ml-2 rounded bg-amber-soft px-1.5 py-0.5 text-xs font-medium text-amber">Demo</span>}
                   <div className="text-sm text-soft">{p.location ? `${p.location} rates` : "–"}</div>
                   <div className="text-xs text-soft">Created {fmtDateTime(p.createdAt)}{p.createdBy ? ` by ${p.createdBy}` : ""}</div>
                 </td>

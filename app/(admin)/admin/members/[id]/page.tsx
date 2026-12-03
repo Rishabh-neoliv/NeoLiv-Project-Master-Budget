@@ -1,5 +1,5 @@
 // Admin panel → Team members → a member (the 👁 on their row): who they are, their role and sign-in status, the projects
-// they're on (in which department) and what they did lately. Admins and sub-admins; a sub-admin sees only the
+// they're on (in which department) and what they did lately. Admins and regional admins; a regional admin sees only the
 // projects they can see themselves (lib/roles.ts). Read-only: changes are made on Team members (edit, ⋯) and on each
 // project's Team tab.
 import Link from "next/link";
@@ -11,7 +11,7 @@ import { RevTag, StatusBadge } from "@/components/status-badge";
 import { crore } from "@/lib/budget";
 import { fmtDateTime, fmtShortDateTime } from "@/lib/dates";
 import { linkExpired, memberRole } from "@/lib/members";
-import { canSeeProject, kindOf, ROLE_NAME } from "@/lib/roles";
+import { canSeeProject, kindOf, MASTER_NAME, ROLE_NAME } from "@/lib/roles";
 import { staffOrRedirect } from "@/lib/server/admin-guard";
 import { listMembers } from "@/lib/server/members";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -48,7 +48,7 @@ export default async function MemberPage({ params }: PageProps<"/admin/members/[
   const status = m.status === "removed" ? ["Removed – can't sign in", "bg-well text-soft"] : m.status === "active" ? ["Active", "bg-good-soft text-good"] : expired ? ["Invited – link expired", "bg-bad-soft text-bad"] : ["Invited – hasn't signed in yet", "bg-amber-soft text-amber"];
   const facts: [string, React.ReactNode][] = [
     ["Department", m.department || "–"],
-    ["Role", <>{ROLE_NAME[r]}{r === "subadmin" ? ` · ${m.regions.join(", ") || "no region yet"}` : ""}</>],
+    ["Role", <>{m.isMaster ? MASTER_NAME : ROLE_NAME[r]}{r === "subadmin" ? ` · ${m.regions.join(", ") || "no region yet"}` : ""}</>],
     ["Signs in with", m.status === "invited" ? "– (not yet)" : m.microsoft ? "Microsoft (NeoLiv account)" : "Email and password"],
     ["Last signed in", m.lastSignIn ? fmtDateTime(m.lastSignIn) : "–"],
     ["Latest sign-up link", m.linkSentAt ? `${fmtDateTime(m.linkSentAt)}${expired ? " (expired)" : ""}` : "–"],
@@ -65,7 +65,7 @@ export default async function MemberPage({ params }: PageProps<"/admin/members/[
           <p className="flex items-center gap-1.5 text-soft"><Mail className="size-4" aria-hidden />{m.email}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${r === "admin" ? "bg-info-soft text-info" : r === "subadmin" ? "bg-brand-soft text-brand" : "bg-well text-soft"}`}>
-              {r === "admin" ? <Crown className="size-3" aria-hidden /> : r === "subadmin" ? <ShieldCheck className="size-3" aria-hidden /> : null}{ROLE_NAME[r]}
+              {r === "admin" ? <Crown className="size-3" aria-hidden /> : r === "subadmin" ? <ShieldCheck className="size-3" aria-hidden /> : null}{m.isMaster ? MASTER_NAME : ROLE_NAME[r]}
             </span>
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status[1]}`}>{status[0]}</span>
           </div>
@@ -85,7 +85,7 @@ export default async function MemberPage({ params }: PageProps<"/admin/members/[
               {!projects.length && <tr><td colSpan={5} className="px-4 py-6 text-center text-soft">{hidden ? "Only on projects you can't see." : "Not on any project's team yet. Base Line adds people on a project's Team tab."}</td></tr>}
               {projects.map((p) => (
                 <tr key={p.id} className="border-t border-line">
-                  <td className="px-4 py-3"><Link href={`/projects/${p.id}`} className="font-medium text-brand hover:underline">{p.name}</Link>{kindOf(p) === "test" && <span className="ml-2 rounded bg-amber-soft px-1.5 py-0.5 text-xs text-amber">Test</span>}<div className="text-xs text-soft">{p.location ?? p.region} rates</div></td>
+                  <td className="px-4 py-3"><Link href={`/projects/${p.id}`} className="font-medium text-brand hover:underline">{p.name}</Link>{kindOf(p) === "test" && <span className="ml-2 rounded bg-amber-soft px-1.5 py-0.5 text-xs text-amber">Demo</span>}<div className="text-xs text-soft">{p.location ?? p.region} rates</div></td>
                   <td className="px-4 py-3">{(deptsOf.get(p.id) ?? []).map(dn).join(" + ")}</td>
                   <td className="px-4 py-3"><RevTag>{revLabel(p.status, p.last_rev)}</RevTag></td>
                   <td className="px-4 py-3"><StatusBadge status={p.status} /></td>

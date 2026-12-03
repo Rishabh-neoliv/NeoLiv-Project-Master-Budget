@@ -1,5 +1,5 @@
 "use client";
-// Two-press buttons ("Make sub-admin" → "Confirm: make sub-admin"): the first press arms, the second acts. An armed
+// Two-press buttons ("Make regional admin" → "Confirm: make regional admin"): the first press arms, the second acts. An armed
 // button goes back to normal as soon as you click anywhere else, press Escape, or after a few seconds, so a
 // half-finished confirmation never stays on screen (user, 2026-11-26). Mark every two-press button with
 // `data-armable` so pressing one of them (to confirm, or to arm another) doesn't count as clicking elsewhere.

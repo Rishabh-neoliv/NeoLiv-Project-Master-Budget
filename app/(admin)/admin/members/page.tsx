@@ -1,5 +1,5 @@
 // Admin panel → Team members: onboard people, send sign-up links, remove or restore access, make or remove admins
-// and sub-admins. Sub-admins come here too, with the buttons for ordinary members only (lib/roles.ts).
+// and regional admins. Regional admins come here too, with the buttons for ordinary members only (lib/roles.ts).
 import { staffOrRedirect } from "@/lib/server/admin-guard";
 import { inviteProjects, listMembers } from "@/lib/server/members";
 import { authSettings, microsoftReady } from "@/lib/server/setup-status";
@@ -12,8 +12,8 @@ export default async function MembersPage() {
 
   return (
     <div className="grid max-w-[1400px] gap-6">
-      <PageHeader title="Team members" description={<>Onboard people here: only admins and sub-admins invite people. Who works on which project, and in which department, is set on each project&apos;s Team tab.{me.role === "admin" ? " There can be several admins and sub-admins." : " As sub-admin you can send sign-up links to, remove and restore ordinary members; admins and sub-admins are managed by an admin."}</>} />
-      <UsersAdmin members={members} microsoft={microsoftReady(settings)} meId={me.id} role={me.role} projects={projects} />
+      <PageHeader title="Team members" description={<>Onboard people here: only admins and regional admins invite people. Who works on which project, and in which department, is set on each project&apos;s Team tab.{me.role === "admin" ? " There can be several admins and regional admins." : " As regional admin you can send sign-up links to, remove and restore ordinary members; admins and regional admins are managed by an admin."}</>} />
+      <UsersAdmin members={members} microsoft={microsoftReady(settings)} meId={me.id} role={me.role} master={me.master} projects={projects} />
     </div>
   );
 }

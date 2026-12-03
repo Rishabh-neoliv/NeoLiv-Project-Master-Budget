@@ -1,6 +1,6 @@
 "use client";
 
-// Delete a Test project: press once to arm, again to confirm (it can't be undone).
+// Delete a Demo project: press once to arm, again to confirm (it can't be undone).
 import { useState } from "react";
 import { useArmed } from "@/components/use-armed";
 import { useRouter } from "next/navigation";

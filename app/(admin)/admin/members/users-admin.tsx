@@ -1,14 +1,14 @@
 "use client";
 // The people page (Admin panel → Team members, and the Members page every member can open): summary cards, tabs and
 // filters, the members table with view / edit / ⋯ actions, pending invitations, quick links, and the invite pop-up.
-// What each person can do follows lib/roles.ts: admins get every action; sub-admins the sign-up links, edit and
+// What each person can do follows lib/roles.ts: admins get every action; regional admins the sign-up links, edit and
 // remove/restore for ordinary members; other members can invite people and resend an invite to someone who hasn't
 // signed in yet (the link then goes only by email). Each action asks to confirm first.
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Crown, Eye, Mail, MoreHorizontal, Pencil, Send, ShieldCheck, UserCheck, UserPlus, Users, ChevronLeft, ChevronRight, X, Settings, FolderKanban } from "lucide-react";
+import { Crown, Eye, Mail, MoreHorizontal, Send, ShieldCheck, UserCheck, UserPlus, Users, ChevronLeft, ChevronRight, X, Settings, FolderKanban } from "lucide-react";
 import { Initials } from "@/components/initials";
 import { ProjectAccessDialog, RoleDialog } from "@/components/member-access-dialogs";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { fmtDay, fmtShortDateTime } from "@/lib/dates";
 import { DEPARTMENTS } from "@/lib/departments";
 import { linkExpired, memberRole, type Member } from "@/lib/members";
-import { REGIONS, ROLE_NAME, type Role } from "@/lib/roles";
+import { MASTER_NAME, REGIONS, ROLE_NAME, type Role } from "@/lib/roles";
 import { DEPTS, dn, type Dept } from "@/lib/workflow";
 
 export type { Member };
@@ -41,21 +41,23 @@ const STATUS_TAG: Record<StatusKey, [string, string]> = {
 };
 type Tab = "all" | "staff" | "members" | "invited" | "removed";
 
-export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { members: Member[]; microsoft: boolean; meId: string; role: Role; projects?: InviteProject[] }) {
+export function UsersAdmin({ members, microsoft, meId, role, master = false, projects = [] }: { members: Member[]; microsoft: boolean; meId: string; role: Role; master?: boolean; projects?: InviteProject[] }) {
   const router = useRouter();
   const params = useSearchParams();
   const isAdmin = role === "admin";
   const staff = role !== "member";
-  // whom this person manages (links back, edit, remove/restore): admins everyone, sub-admins ordinary members
+  // whom this person manages (links back, edit, remove/restore): admins everyone, regional admins ordinary members
   const manages = (m: Member) => isAdmin || (role === "subadmin" && !m.isAdmin && !m.isSubadmin);
   const admins = members.filter((m) => m.isAdmin && m.status !== "removed").length;
-  const [busy, setBusy] = useState(false);
+  // who is waiting on the server: a member's id (that row only), "invite" (the invite pop-up), or null
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const busy = busyId === "invite";
+  const rowBusy = (m: Member) => busyId === m.id;
   // the latest sign-up link, shown so it can be copied and sent on Teams, WhatsApp or mail
   const [link, setLink] = useState<{ who: string; url: string; emailed: boolean; queued?: boolean; microsoft?: boolean } | null>(null);
   const sentNote = (l: NonNullable<typeof link>) => !l.emailed ? "" : l.queued ? " (queued for your Power Automate flow, which emails it within about 2 minutes)" : " (also emailed to them)";
   // Roles & access → "Send invites" opens the invite pop-up straight away (?invite=1)
   const [inviting, setInviting] = useState(params.get("invite") === "1");
-  const [editing, setEditing] = useState<Member | null>(null);
   // the role and project-access pop-ups (components/member-access-dialogs.tsx)
   const [roleFor, setRoleFor] = useState<Member | null>(null);
   const [accessFor, setAccessFor] = useState<Member | null>(null);
@@ -86,37 +88,37 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
     [Users, live.length, "Members", `${members.length - live.length} removed`, "bg-brand-soft text-brand"],
     [UserCheck, live.filter((m) => m.status === "active").length, "Active", "have signed in", "bg-good-soft text-good"],
     [Mail, invited.length, "Pending invites", expired ? `${expired} link(s) expired` : "waiting to sign in", "bg-info-soft text-info"],
-    [Crown, live.filter((m) => m.isAdmin || m.isSubadmin).length, "Admins & sub-admins", `${admins} admin(s)`, "bg-amber-soft text-amber"],
+    [Crown, live.filter((m) => m.isAdmin || m.isSubadmin).length, "Admins & regional admins", `${admins} admin(s)`, "bg-amber-soft text-amber"],
   ];
 
-  async function call(url: string, method: string, body: unknown) {
-    setBusy(true);
+  async function call(url: string, method: string, body: unknown, who = "invite") {
+    setBusyId(who);
     try {
       const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const out = await res.json();
       if (!res.ok) { toast.error(out.error); return null; }
       router.refresh();
       return out;
-    } finally { setBusy(false); }
+    } finally { setBusyId(null); }
   }
   async function setAdmin(m: Member, make: boolean) {
     const ask = make ? `Make ${m.name} an admin? They get the whole Administration section too; you stay admin.`
       : m.id === meId ? "Stop being admin? You become an ordinary member, without the Administration section."
         : `Remove ${m.name} as admin? They become an ordinary member, without the Administration section.`;
     if (!window.confirm(ask)) return;
-    if (!(await call(`/api/admin/users/${m.id}`, "POST", { action: make ? "make_admin" : "remove_admin" }))) return;
+    if (!(await call(`/api/admin/users/${m.id}`, "POST", { action: make ? "make_admin" : "remove_admin" }, m.id))) return;
     if (!make && m.id === meId) { toast.success("You're no longer an admin."); router.replace("/overview"); return; }
     toast.success(make ? `${m.name} is now an admin too.` : `${m.name} is no longer an admin.`);
   }
   async function newLink(m: Member) {
-    const out = await call(`/api/admin/users/${m.id}`, "POST", { action: "link" });
+    const out = await call(`/api/admin/users/${m.id}`, "POST", { action: "link" }, m.id);
     if (!out) return;
     if (out.link) setLink({ who: m.name, url: out.link, emailed: out.emailed, queued: out.via === "powerautomate" });
     else toast.success(`A new link is on its way to ${m.name} by email${out.via === "powerautomate" ? " (within about 2 minutes)" : ""}.`);
   }
   async function setRemoved(m: Member, remove: boolean) {
     if (remove && !window.confirm(`Remove ${m.name}? They won't be able to sign in. Their work and history stay, and you can restore them later.`)) return;
-    if (await call(`/api/admin/users/${m.id}`, "POST", { action: remove ? "remove" : "restore" })) toast.success(remove ? `${m.name} can no longer sign in.` : `${m.name} can sign in again.`);
+    if (await call(`/api/admin/users/${m.id}`, "POST", { action: remove ? "remove" : "restore" }, m.id)) toast.success(remove ? `${m.name} can no longer sign in.` : `${m.name} can sign in again.`);
   }
   async function copy() {
     if (!link) return;
@@ -150,7 +152,7 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
             <Button type="button" onClick={copy}>Copy link</Button>
             <Button type="button" variant="ghost" onClick={() => setLink(null)}>Done</Button>
           </div>
-          <p className="text-sm text-soft">{!link.emailed ? "It wasn't emailed, so send this link yourself (Teams, WhatsApp or mail). " : link.queued ? "Until your Power Automate flow is running, copy the link and send it yourself. " : ""}It works once and expires after an hour. If it does, press “New link” on their row.</p>
+          <p className="text-sm text-soft">{!link.emailed ? "It wasn't emailed, so send this link yourself (Teams, WhatsApp or mail). " : link.queued ? "Until your Power Automate flow is running, copy the link and send it yourself. " : ""}It works once and expires after an hour. If it does, use ⋯ → Reset password on their row.</p>
         </div>
       )}
 
@@ -158,7 +160,7 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
         <div className="grid min-w-0 gap-4">
           {/* tabs */}
           <nav role="tablist" aria-label="Members" className="flex flex-wrap gap-1.5">
-            {([["all", "All"], ["staff", "Admins & sub-admins"], ["members", "Members"], ["invited", "Invited"], ["removed", "Removed"]] as [Tab, string][]).map(([k, l]) => (
+            {([["all", "All"], ["staff", "Admins & regional admins"], ["members", "Members"], ["invited", "Invited"], ["removed", "Removed"]] as [Tab, string][]).map(([k, l]) => (
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); reset(); }}
                 className={`rounded-full px-3.5 py-1.5 text-sm ${tab === k ? "bg-brand font-medium text-accent-ink" : "text-soft hover:bg-well hover:text-ink"}`}>
                 {l} <span className="opacity-75">({members.filter((m) => inTab(m, k)).length})</span>
@@ -175,7 +177,7 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
               <option value="-">No department</option>
             </select>
             <select className={select} value={roleF} onChange={(e) => { setRoleF(e.target.value); reset(); }} aria-label="Role">
-              <option value="">All roles</option><option value="admin">Admin</option><option value="subadmin">Sub-admin</option><option value="member">Member</option>
+              <option value="">All roles</option><option value="admin">Admin</option><option value="subadmin">Regional admin</option><option value="member">Member</option>
             </select>
             <select className={select} value={statusF} onChange={(e) => { setStatusF(e.target.value); reset(); }} aria-label="Status">
               <option value="">All statuses</option>
@@ -203,8 +205,8 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
                         </div>
                       </td>
                       <td className="px-3 py-3">
-                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${r === "admin" ? "bg-info-soft text-info" : r === "subadmin" ? "bg-brand-soft text-brand" : "bg-well text-soft"}`}>
-                          {r === "admin" ? <Crown className="size-3" aria-hidden /> : r === "subadmin" ? <ShieldCheck className="size-3" aria-hidden /> : null}{ROLE_NAME[r]}
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${m.isMaster ? "bg-amber-soft text-amber" : r === "admin" ? "bg-info-soft text-info" : r === "subadmin" ? "bg-brand-soft text-brand" : "bg-well text-soft"}`}>
+                          {r === "admin" ? <Crown className="size-3" aria-hidden /> : r === "subadmin" ? <ShieldCheck className="size-3" aria-hidden /> : null}{m.isMaster ? MASTER_NAME : ROLE_NAME[r]}
                         </span>
                         {r === "subadmin" && <div className={`mt-1 text-xs ${m.regions.length ? "text-soft" : "text-amber"}`}>{m.regions.length ? m.regions.join(", ") : "no region yet"}</div>}
                       </td>
@@ -218,20 +220,21 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-end gap-0.5">
                           {staff && <Link href={`/admin/members/${m.id}`} title={`View ${m.name}`} aria-label={`View ${m.name}`} className="inline-flex size-8 items-center justify-center rounded-md text-soft hover:bg-well hover:text-ink"><Eye className="size-4" aria-hidden /></Link>}
-                          {manages(m) && m.id !== meId && m.status !== "removed" && <button type="button" onClick={() => setEditing(m)} title={`Edit ${m.name}`} aria-label={`Edit ${m.name}`} className="inline-flex size-8 items-center justify-center rounded-md text-soft hover:bg-well hover:text-ink"><Pencil className="size-4" aria-hidden /></button>}
                           {manages(m)
                             ? <>
-                              {m.id !== meId && m.status !== "removed" && <Button size="sm" variant="outline" disabled={busy} onClick={() => newLink(m)} className="ml-1">New link</Button>}
-                              {!m.isAdmin && m.id !== meId && m.status === "removed" && <Button size="sm" variant="outline" disabled={busy} onClick={() => setRemoved(m, false)} className="ml-1">Restore</Button>}
-                              <RowMenu name={m.name} disabled={busy} items={[
+                              {rowBusy(m) && <span className="px-1 text-xs text-soft">Working…</span>}
+                              {!m.isAdmin && m.id !== meId && m.status === "removed" && <Button size="sm" variant="outline" disabled={rowBusy(m)} onClick={() => setRemoved(m, false)} className="ml-1">Restore</Button>}
+                              <RowMenu name={m.name} disabled={rowBusy(m)} items={[
+                                // a one-time link that signs them in to set a new password (also emailed to them)
+                                ...(m.id !== meId && m.status !== "removed" ? [{ label: m.status === "invited" ? "Resend invite link" : "Reset password", run: () => newLink(m) }] : []),
                                 // roles in one pop-up with a preview (admins); your own admin role you can only give up
                                 ...(isAdmin && m.id !== meId && m.status !== "removed" ? [{ label: "Change role…", run: () => setRoleFor(m) }] : []),
                                 ...(m.status !== "removed" ? [{ label: "Project access…", run: () => setAccessFor(m) }] : []),
-                                ...(isAdmin && m.id === meId && admins > 1 ? [{ label: "Stop being admin", run: () => setAdmin(m, false) }] : []),
+                                ...(isAdmin && m.id === meId && admins > 1 && !m.isMaster ? [{ label: "Stop being admin", run: () => setAdmin(m, false) }] : []),
                                 ...(!m.isAdmin && m.id !== meId && m.status !== "removed" ? [{ label: "Remove…", run: () => setRemoved(m, true), danger: true }] : []),
                               ]} />
                             </>
-                            : m.status === "invited" && <Button size="sm" variant="outline" disabled={busy} onClick={() => newLink(m)} title="Emails them a fresh link to set their password" className="ml-1">Resend invite</Button>}
+                            : m.status === "invited" && <Button size="sm" variant="outline" disabled={rowBusy(m)} onClick={() => newLink(m)} title="Emails them a fresh link to set their password" className="ml-1">Resend invite</Button>}
                         </div>
                       </td>
                     </tr>
@@ -270,7 +273,7 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
                     <Initials name={m.name || m.email} colour={colourFor(m.id)} />
                     <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{m.name}</div><div className="truncate text-xs text-soft">{m.email}</div></div>
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${ex ? "bg-bad-soft text-bad" : "bg-amber-soft text-amber"}`}>{ex ? "Expired" : "Pending"}</span>
-                    <button type="button" disabled={busy} onClick={() => newLink(m)} title={ex ? "Send a new link" : "Send the link again"} aria-label={`Send ${m.name} a new link`} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-soft hover:bg-well hover:text-brand disabled:opacity-50"><Send className="size-3.5" aria-hidden /></button>
+                    <button type="button" disabled={rowBusy(m)} onClick={() => newLink(m)} title={ex ? "Send a new link" : "Send the link again"} aria-label={`Send ${m.name} a new link`} className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-soft hover:bg-well hover:text-brand disabled:opacity-50"><Send className="size-3.5" aria-hidden /></button>
                   </li>
                 );
               })}
@@ -302,9 +305,7 @@ export function UsersAdmin({ members, microsoft, meId, role, projects = [] }: { 
           else toast.success(`${body.name} is added. ${out.via === "powerautomate" ? "Their invite email goes out within about 2 minutes" : "Their invite has been emailed"}.`);
           return true;
         }} />
-      {editing && <EditDialog member={editing} onClose={() => setEditing(null)} busy={busy}
-        onSave={async (upd) => { if (await call("/api/admin/users", "PATCH", { id: editing.id, ...upd })) { toast.success(`${upd.name ?? editing.name} is updated.`); setEditing(null); } }} />}
-      {roleFor && <RoleDialog member={roleFor} onClose={() => setRoleFor(null)} onDone={() => { setRoleFor(null); router.refresh(); }} />}
+      {roleFor && <RoleDialog member={roleFor} canMaster={master} onClose={() => setRoleFor(null)} onDone={() => { setRoleFor(null); router.refresh(); }} />}
       {accessFor && <ProjectAccessDialog member={accessFor} isAdmin={isAdmin} onClose={() => setAccessFor(null)} onDone={() => { setAccessFor(null); router.refresh(); }} />}
     </div>
   );
@@ -333,7 +334,7 @@ function RowMenu({ name, items, disabled }: { name: string; items: { label: stri
 interface InviteBody { name: string; email: string; role: Role; region?: string; department?: string; projects: { projectId: string; dept: Dept }[]; sendEmail: boolean }
 
 // The invite pop-up: name and email for everyone; department for everyone; role (admins), projects and "send the email"
-// (admins and sub-admins). The email's wording is the approved one (lib/server/email.ts); this only chooses whether it goes.
+// (admins and regional admins). The email's wording is the approved one (lib/server/email.ts); this only chooses whether it goes.
 function InviteDialog({ open, onClose, role, microsoft, projects, busy, onSubmit }: {
   open: boolean; onClose: () => void; role: Role; microsoft: boolean; projects: InviteProject[]; busy: boolean; onSubmit: (b: InviteBody) => Promise<boolean>;
 }) {
@@ -365,7 +366,7 @@ function InviteDialog({ open, onClose, role, microsoft, projects, busy, onSubmit
             {isAdmin && (
               <div className="grid gap-1.5"><Label htmlFor="inv-role">Role</Label>
                 <select id="inv-role" className={select} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
-                  <option value="member">Member</option><option value="subadmin">Sub-admin (one region)</option><option value="admin">Admin</option>
+                  <option value="member">Member</option><option value="subadmin">Regional admin (one region)</option><option value="admin">Admin</option>
                 </select>
               </div>
             )}
@@ -390,7 +391,7 @@ function InviteDialog({ open, onClose, role, microsoft, projects, busy, onSubmit
                 <div key={i} className="grid grid-cols-[1fr_150px_auto] gap-2">
                   <select aria-label="Project" className={select} value={j.projectId} onChange={(e) => setJoins(joins.map((x, k) => (k === i ? { ...x, projectId: e.target.value } : x)))}>
                     <option value="">Pick a project</option>
-                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind === "test" ? " (Test)" : ""} · {p.region}</option>)}
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.kind === "test" ? " (Demo)" : ""} · {p.region}</option>)}
                   </select>
                   <select aria-label="Their department on this project" className={select} value={j.dept} onChange={(e) => setJoins(joins.map((x, k) => (k === i ? { ...x, dept: e.target.value as Dept } : x)))}>
                     {DEPTS.map((d) => <option key={d} value={d}>{dn(d)}</option>)}
@@ -413,38 +414,6 @@ function InviteDialog({ open, onClose, role, microsoft, projects, busy, onSubmit
           <DialogFooter>
             <Button type="button" variant="outline" onClick={close}>Cancel</Button>
             <Button type="submit" disabled={busy} className="gap-1.5"><Send className="size-4" aria-hidden />{busy ? "Inviting…" : "Send invite"}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-// Edit a member's name and department (admins: anyone; sub-admins: ordinary members). Roles are in the ⋯ menu.
-function EditDialog({ member, onClose, onSave, busy }: { member: Member; onClose: () => void; onSave: (u: { name?: string; department?: string }) => void; busy: boolean }) {
-  const [name, setName] = useState(member.name);
-  const [department, setDepartment] = useState(member.department);
-  const known = (DEPARTMENTS as readonly string[]).includes(member.department) || !member.department;
-  return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={(e) => { e.preventDefault(); onSave({ ...(name.trim() !== member.name ? { name: name.trim() } : {}), ...(department !== member.department ? { department } : {}) }); }} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg"><Pencil className="size-4 text-brand" aria-hidden />Edit {member.name}</DialogTitle>
-            <DialogDescription>{member.email} · the email (their sign-in) can&apos;t be changed here.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-1.5"><Label htmlFor="ed-name">Name</Label><Input id="ed-name" required value={name} onChange={(e) => setName(e.target.value)} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="ed-dept">Department</Label>
-            <select id="ed-dept" className="h-9 w-full rounded-lg border border-input bg-sheet px-2.5 text-sm" value={department} onChange={(e) => setDepartment(e.target.value)}>
-              <option value="">Not set</option>
-              {!known && <option value={member.department} disabled>{member.department} (not in the list)</option>}
-              {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </div>
-          <p className="text-xs text-soft">Their role on each project (Base Line, Design…) is set on the project&apos;s Team tab; admin and sub-admin roles in the ⋯ menu.</p>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -1,4 +1,4 @@
-// Admin panel → Live projects / Test projects: every project of that type with its team, status and totals. Click a
+// Admin panel → Live projects / Demo projects: every project of that type with its team, status and totals. Click a
 // row to open it. On the Test tab admins can delete a project (Live projects are never deleted).
 // The table fits a laptop screen without scrolling sideways (user, 2026-11-18): few columns, the area under the
 // name, R0 under the current total, and text that wraps instead of a fixed minimum width. One table per region (the
@@ -19,7 +19,7 @@ interface Row { id: string; name: string; region: string; status: Status; last_r
 // the region a project is listed under: its rates location ("NCR rates"), else the region it was set up in
 const placeOf = (p: Pick<Row, "location" | "region">) => (p.location || p.region).trim();
 
-/** regions: only these regions' projects (a sub-admin); left out, every project */
+/** regions: only these regions' projects (a regional admin); left out, every project */
 export async function ProjectsList({ kind, title, intro, canDelete, regions }: { kind: Kind; title: string; intro: string; canDelete: boolean; regions?: string[] }) {
   const db = createAdminClient();
   const [{ data: projects }, { data: teams }, { data: people }] = await Promise.all([
@@ -36,8 +36,8 @@ export async function ProjectsList({ kind, title, intro, canDelete, regions }: {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title={title} description={intro} actions={<Link href={`/admin/${kind}/new`} className={buttonVariants()}>New {kind === "test" ? "Test" : "Live"} project</Link>} />
-      {!rows.length && <p className="rounded-xl border border-line bg-sheet p-5 text-soft">No {kind === "test" ? "Test" : "Live"} projects yet.</p>}
+      <PageHeader title={title} description={intro} actions={<Link href={`/admin/${kind}/new`} className={buttonVariants()}>New {kind === "test" ? "Demo" : "Live"} project</Link>} />
+      {!rows.length && <p className="rounded-xl border border-line bg-sheet p-5 text-soft">No {kind === "test" ? "Demo" : "Live"} projects yet.</p>}
       {places.map((place) => (
         <section key={place} className="grid gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-soft">{place} <span className="font-normal">({rows.filter((p) => placeOf(p) === place).length})</span></h2>
