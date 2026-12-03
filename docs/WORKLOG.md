@@ -92,6 +92,22 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-03
 
+- **Members: who sees whom** (user, 2026-12-03). Administration → "Team members" is now **Members** (menu, page,
+  links, search, dashboard card; a project's Team tab is unchanged). On Members, **master admins see everyone, admins
+  see everyone except master admins, regional admins see only regional admins and members** (`canSeePerson` /
+  `canSeeProfile` in lib/roles.ts). Hidden people are left out on the server: the list and its counts, Invitations,
+  a member's page ("not found"), the top-bar search, the Admin dashboard's Members card, and Settings → Data export
+  (members CSV; the Role activity CSV drops records about hidden people and, for non-master admins, any record that
+  gives or takes away master admin). The APIs that act on one person (role, link, remove/restore, edit, project
+  access) answer "not found" for someone you may not see. Checked with four throwaway accounts (35 checks: lists,
+  search, member pages, remove/rename/project access refused with nothing changed, real master admins and admins
+  hidden, Settings export) and check-api-access (41 pass); accounts deleted. Then (user: "Yes, hide them") the same
+  filter on **Roles & access → Role activity** and a member's access history (`lib/server/audit-view.ts`, shared with
+  the Settings export): no records about hidden people, and for non-master admins none about master admin or the
+  master templates lock. Checked: a master admin made a throwaway member master admin; the master admin sees those
+  records, a plain admin sees none of them and no real master admin; check-api-access 41 pass. (The throwaway's
+  audit records stay: the log can't be edited, as designed.)
+
 - **Reports: Rates report removed; Live and Demo reported apart** (user, 2026-12-03). The "Project rates" section
   (each project rate against the master rate, rates per sheet) is gone: it needed explaining and wasn't needed for
   now; it also showed master rates to regional admins. **Administration → Reports is Live projects only**: Budget

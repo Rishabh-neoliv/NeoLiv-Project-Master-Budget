@@ -27,7 +27,7 @@ import { sendInvite } from "@/lib/server/email";
 import { mailProvider } from "@/lib/server/mailer";
 import { appUrlFor, linkFor } from "@/lib/server/links";
 import { audit } from "@/lib/server/audit";
-import { isMasterOf, MASTER_NAME, REGIONS, regionsOf, roleOf, ROLE_NAME, type Role } from "@/lib/roles";
+import { canSeeProfile, isMasterOf, MASTER_NAME, REGIONS, regionsOf, roleOf, ROLE_NAME, type Role } from "@/lib/roles";
 import { unlock, unlockedUntil } from "@/lib/server/master";
 
 const Body = z.object({
@@ -54,7 +54,8 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/users/[id
     tried = { db, me, target: { id, name: "", email: "" }, action, reason };
     if (id === me.id && action !== "remove_admin") throw new HttpError(400, "That's your own account.");
     const { data: person } = await db.from("profiles").select("*").eq("id", id).single();
-    if (!person) throw new HttpError(404, "Member not found.");
+    // someone you may not see on Members can't be acted on either (canSeePerson): "not found", as for no one
+    if (!person || !canSeeProfile({ role: me.role, master: me.is_master }, person)) throw new HttpError(404, "Member not found.");
     tried.target = { id, name: person.name, email: person.email };
     const theirs = roleOf(person), theirsMaster = isMasterOf(person), wasRole = roleView(theirs, regionsOf(person), theirsMaster);
     // master admin is given and taken away only by a master admin, who confirms it with their own password

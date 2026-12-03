@@ -44,6 +44,8 @@ kind "test"). A project's kind is set when it is created and never changes.
   every template request (`lib/server/master.ts`). Only a master admin makes someone master admin or takes it away,
   confirmed with their password, and at least one always stays. Rishabh is the first (migration 0009). Every change
   and every wrong-password attempt is in Roles & access → Role activity.
+- **Members** (Administration → Members, was "Team members"): master admins see everyone, admins see everyone except
+  master admins, regional admins see only regional admins and members. Hidden people can't be found or acted on.
 - **Demo projects** are shown apart for people who aren't admins: a **Demo projects** item in the menu (when they're
   on one), a Demo tab on Projects, and their own section on My overview. Emails work as on Live projects.
 
@@ -51,7 +53,7 @@ kind "test"). A project's kind is set when it is created and never changes.
   - **Overview:** projects and who has access, plus **Security and setup** (open sign-up off? Microsoft sign-in on?
     how emails go out, app address, AI reading), each red item with its fix. Regional admins see Live projects only and
     no setup checks.
-  - **Team members:** add someone (with Microsoft sign-in on they can sign in straight away; the link is a
+  - **Members:** add someone (with Microsoft sign-in on they can sign in straight away; the link is a
     password fallback), new link, remove or restore, see how each person signs in (Microsoft / Password),
     **Change role… (Member, Regional admin, Admin, Master admin; with a permission preview), Project access…,
     **Reset password** (a one-time sign-in link to set a new password; "Resend invite link" for someone who hasn't

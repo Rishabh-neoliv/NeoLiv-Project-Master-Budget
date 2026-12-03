@@ -28,8 +28,8 @@ export default async function AccessPage() {
   const me = await staffOrRedirect();
   const isAdmin = me.role === "admin";
   const actions: [href: string, Icon: LucideIcon, title: string, text: string][] = [
-    ...(isAdmin ? [["/admin/members", Users, "Change someone's role", "Team members → ⋯ → Change role…: member, regional admin (with its region) or admin, with a preview of what changes."] as [string, LucideIcon, string, string]] : []),
-    ["/admin/members", FolderKanban, "Manage project access", "Team members → ⋯ → Project access…: which projects, which department, and Edit / View only / Manage."],
+    ...(isAdmin ? [["/admin/members", Users, "Change someone's role", "Members → ⋯ → Change role…: member, regional admin (with its region) or admin, with a preview of what changes."] as [string, LucideIcon, string, string]] : []),
+    ["/admin/members", FolderKanban, "Manage project access", "Members → ⋯ → Project access…: which projects, which department, and Edit / View only / Manage."],
     ["/admin/members?invite=1", Mail, "Send invites", "Invite someone with their department, role and projects; you get the sign-up link."],
     ...(isAdmin ? [["/admin/access/activity", History, "View role activity", "The read-only log of every role and access change, refused attempts included."] as [string, LucideIcon, string, string]] : []),
   ];
@@ -38,7 +38,7 @@ export default async function AccessPage() {
     <div className="grid gap-8">
       <PageHeader title="Roles & access"
         icon={<span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><ShieldCheck className="size-6" aria-hidden /></span>}
-        description="Who can do what in the app. The rules are fixed and the database enforces them too; a person's role and project access are changed on Team members." />
+        description="Who can do what in the app. The rules are fixed and the database enforces them too; a person's role and project access are changed on Members." />
 
       <section className="grid gap-4 lg:grid-cols-3">
         {ROLES.map(([role, Icon, tag, tone]) => (

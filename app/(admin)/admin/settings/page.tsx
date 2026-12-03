@@ -16,6 +16,7 @@ import { fmtDateTime } from "@/lib/dates";
 import { linkExpired, memberRole } from "@/lib/members";
 import { kindOf, ROLE_NAME } from "@/lib/roles";
 import { adminOrRedirect } from "@/lib/server/admin-guard";
+import { auditFilter } from "@/lib/server/audit-view";
 import { mailProvider } from "@/lib/server/mailer";
 import { listMembers } from "@/lib/server/members";
 import { authSettings, microsoftReady, setupStatus } from "@/lib/server/setup-status";
@@ -73,7 +74,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
       </section>
     );
   } else if (tab === "security") {
-    const [checks, members] = await Promise.all([setupStatus(), listMembers()]);
+    const [checks, members] = await Promise.all([setupStatus(), listMembers(me)]);
     const live = members.filter((m) => m.status !== "removed");
     const count = (r: string) => live.filter((m) => memberRole(m) === r).length;
     body = (
@@ -95,7 +96,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             <Link href="/admin/access" className="text-brand hover:underline">Roles &amp; access →</Link>
             <Link href="/admin/access/activity" className="text-brand hover:underline">Role activity (audit log) →</Link>
-            <Link href="/admin/members" className="text-brand hover:underline">Team members →</Link>
+            <Link href="/admin/members" className="text-brand hover:underline">Members →</Link>
           </p>
         </section>
       </div>
@@ -198,15 +199,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/admin/s
     const [{ data: projects }, { data: people }, members, { data: log, error: logError }] = await Promise.all([
       db.from("projects").select("id, name, kind, region, location, status, last_rev, acre, grand_total, base_total, created_at, created_by, updated_at").order("created_at", { ascending: false }),
       db.from("profiles").select("id, name"),
-      listMembers(),
-      db.from("audit_log").select("at, kind, action, target_name, target_email, actor_name, project_name, before, after, reason, status, detail").order("at", { ascending: false }).limit(5000),
+      listMembers(me),
+      db.from("audit_log").select("at, kind, action, target, target_name, target_email, actor_name, project_name, before, after, reason, status, detail").order("at", { ascending: false }).limit(5000),
     ]);
     const nameOf = new Map((people ?? []).map((p) => [p.id as string, p.name as string]));
     const num = (v: unknown, d = 4) => (typeof v === "number" ? +v.toFixed(d) : null);
     const projectRows: CsvCell[][] = (projects ?? []).map((p) => [p.name, kindOf(p) === "test" ? "Demo" : "Live", p.region, p.location, STATUS[p.status as Status]?.[0] ?? p.status, revLabel(p.status as Status, p.last_rev), num(p.acre, 2), num(p.base_total), num(p.grand_total), fmtDateTime(p.created_at), p.created_by ? nameOf.get(p.created_by) ?? "Former member" : "", fmtDateTime(p.updated_at)]);
     const memberRows: CsvCell[][] = members.map((m) => [m.name, m.email, m.department, (m.isMaster ? "Master admin" : ROLE_NAME[memberRole(m)]), m.regions.join(", "), m.status === "invited" && linkExpired(m) ? "Invited (link expired)" : m.status, m.lastSignIn ? fmtDateTime(m.lastSignIn) : "", m.projects]);
     const j = (v: unknown) => (v ? JSON.stringify(v) : "");
-    const logRows: CsvCell[][] = (log ?? []).map((r) => [fmtDateTime(r.at), r.kind, r.action, r.target_name, r.target_email, r.actor_name, r.project_name, j(r.before), j(r.after), r.reason, r.status, r.detail]);
+    // the same rule as Members (lib/server/audit-view.ts): no records about people you may not see or about master admin
+    const may = await auditFilter(me);
+    const seenLog = (log ?? []).filter(may);
+    const logRows: CsvCell[][] = seenLog.map((r) => [fmtDateTime(r.at), r.kind, r.action, r.target_name, r.target_email, r.actor_name, r.project_name, j(r.before), j(r.after), r.reason, r.status, r.detail]);
     const card = "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-sheet p-4";
     body = (
       <section className="grid gap-3">

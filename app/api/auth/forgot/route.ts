@@ -12,7 +12,7 @@ const recent = new Map<string, number>(); // one link a minute per address (per 
 export async function POST(req: Request) {
   const parsed = z.object({ email: z.email() }).safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return Response.json({ error: "Enter a valid email address." }, { status: 400 });
-  if (!mailProvider()) return Response.json({ emailed: false, message: "Email isn't set up yet. Ask the admin for a new sign-in link (Team members → New link)." });
+  if (!mailProvider()) return Response.json({ emailed: false, message: "Email isn't set up yet. Ask the admin for a new sign-in link (Members → ⋯ → Reset password)." });
   const email = parsed.data.email.trim().toLowerCase();
   const generic = { emailed: true, message: "If that email has an account, a link to set a new password is on its way. It expires after an hour." };
 

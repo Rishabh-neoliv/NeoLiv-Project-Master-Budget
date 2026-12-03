@@ -9,7 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { crore, isNum } from "@/lib/budget";
 import { withoutBaseLine } from "@/lib/changes";
 import { linkExpired } from "@/lib/members";
-import { kindOf, REGIONS } from "@/lib/roles";
+import { kindOf, REGIONS, canSeeProfile } from "@/lib/roles";
 import { staffOrRedirect } from "@/lib/server/admin-guard";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { DEPTS, dn, revLabel, STATUS, type Status } from "@/lib/workflow";
@@ -25,7 +25,7 @@ export default async function AdminOverview() {
   const db = createAdminClient();
   const [{ data: projects }, { data: people }, { data: auth }, { data: recent }, { data: teams }, { data: steps }, checks] = await Promise.all([
     db.from("projects").select("*").order("updated_at", { ascending: false }),
-    db.from("profiles").select("id, name"),
+    db.from("profiles").select("id, name, is_admin, is_master"),
     db.auth.admin.listUsers({ perPage: 1000 }),
     db.from("activity").select("id, at, by, dept, action, comment, project_id, rev, kind:details->>kind").order("at", { ascending: false }).limit(200),
     db.from("project_members").select("project_id"),
@@ -40,7 +40,9 @@ export default async function AdminOverview() {
   // Base Line's work on R0 isn't listed (lib/changes.ts afterBaseLine)
   const { data: r0 } = await db.from("versions").select("project_id, frozen_at").eq("rev", 0);
   const activity = withoutBaseLine((recent ?? []).filter((a) => shown.has(a.project_id)), r0 ?? []).slice(0, 15);
-  const users = auth?.users ?? [];
+  // the Members card counts only the people you may see on Members (canSeePerson)
+  const visible = new Set((people ?? []).filter((p) => canSeeProfile(me, p)).map((p) => p.id));
+  const users = (auth?.users ?? []).filter((u) => visible.has(u.id));
   const removed = users.filter((u) => u.banned_until && new Date(u.banned_until) > new Date()).length;
   const invited = users.filter((u) => !u.last_sign_in_at && !(u.banned_until && new Date(u.banned_until) > new Date())).length;
   const names = new Map((people ?? []).map((p) => [p.id, p.name]));
@@ -84,13 +86,13 @@ export default async function AdminOverview() {
       <PageHeader title="Admin dashboard"
         description={isAdmin ? "Where every project stands, and who has access." : `Where the Live projects of your region (${me.regions.join(", ") || "none yet: ask an admin"}) stand.`}
         actions={<>
-          <Link href="/admin/members?invite=1" className={buttonVariants({ variant: "outline" })}>Add a team member</Link>
+          <Link href="/admin/members?invite=1" className={buttonVariants({ variant: "outline" })}>Add a member</Link>
           <Link href="/admin/live/new" className={buttonVariants()}>New Live project</Link>
         </>} />
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Link href="/admin/members" className={`${card} hover:border-brand`}>
-          <div className="text-sm text-soft">Team members</div>
+          <div className="text-sm text-soft">Members</div>
           <div className="mt-1 text-3xl font-semibold">{users.length - removed}</div>
           <div className="mt-1 text-sm text-soft">{users.length - removed - invited} active{invited ? <> · <span className="text-amber">{invited} invited</span></> : ""}{expired ? <> · <span className="text-bad">{expired} link{expired > 1 ? "s" : ""} expired</span></> : ""}{removed ? ` · ${removed} removed` : ""}</div>
         </Link>

@@ -12,7 +12,7 @@
 // PATCH /api/admin/users  { id, name?, department? }   admins (anyone) and regional admins (ordinary members): edit a member
 import { z } from "zod";
 import { DEPARTMENTS } from "@/lib/departments";
-import { actsForAll, isStaff, kindOf, REGIONS, roleOf } from "@/lib/roles";
+import { canSeeProfile, actsForAll, isStaff, kindOf, REGIONS, roleOf } from "@/lib/roles";
 import { DEPTS, dn } from "@/lib/workflow";
 import { errorResponse, HttpError, readJson, requireUser } from "@/lib/server/data";
 import { audit } from "@/lib/server/audit";
@@ -115,7 +115,7 @@ export async function PATCH(req: Request) {
     const { db, me } = await requireUser();
     const { id, name, department } = Edit.parse(await readJson(req));
     const { data: person } = await db.from("profiles").select("*").eq("id", id).single();
-    if (!person) throw new HttpError(404, "Member not found.");
+    if (!person || !canSeeProfile({ role: me.role, master: me.is_master }, person)) throw new HttpError(404, "Member not found.");
     tried = { db, me, target: { id, name: person.name, email: person.email } };
     // whom you manage: admins everyone, regional admins ordinary members (lib/roles.ts); your own details are on My profile
     const theirs = roleOf(person);

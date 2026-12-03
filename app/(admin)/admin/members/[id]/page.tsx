@@ -1,6 +1,6 @@
-// Admin panel → Team members → a member (the 👁 on their row): who they are, their role and sign-in status, the projects
+// Administration → Members → a member (the 👁 on their row): who they are, their role and sign-in status, the projects
 // they're on (in which department) and what they did lately. Admins and regional admins; a regional admin sees only the
-// projects they can see themselves (lib/roles.ts). Read-only: changes are made on Team members (edit, ⋯) and on each
+// projects they can see themselves (lib/roles.ts). Read-only: changes are made on Members (⋯) and on each
 // project's Team tab.
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,7 +22,8 @@ export default async function MemberPage({ params }: PageProps<"/admin/members/[
   const { id } = await params;
   const db = createAdminClient();
   const [members, { data: teams }, { data: mine }] = await Promise.all([
-    listMembers(),
+    // someone the viewer may not see isn't in this list, so their page is "not found" (canSeePerson)
+    listMembers(me),
     db.from("project_members").select("project_id, dept").eq("user_id", id),
     db.from("project_members").select("project_id").eq("user_id", me.id),
   ]);
@@ -57,7 +58,7 @@ export default async function MemberPage({ params }: PageProps<"/admin/members/[
 
   return (
     <div className="grid max-w-6xl gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3"><Link href="/admin/members" className="w-fit text-sm text-brand hover:underline">← Team members</Link><TopTools /></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><Link href="/admin/members" className="w-fit text-sm text-brand hover:underline">← Members</Link><TopTools /></div>
       <section className="flex flex-wrap items-center gap-4 rounded-xl border border-line bg-sheet p-5">
         <span className="scale-150 p-2"><Initials name={m.name || m.email} /></span>
         <div className="min-w-0 flex-1">

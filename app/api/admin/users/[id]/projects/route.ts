@@ -1,4 +1,4 @@
-// One member's project access (the "Manage project access" pop-up on Team members). Admins and regional admins.
+// One member's project access (the "Manage project access" pop-up on Members). Admins and regional admins.
 // GET  /api/admin/users/:id/projects   their projects (department, level), the projects you manage, and (admins) their
 //                                      access history from the audit log
 // PUT  /api/admin/users/:id/projects   { assignments: [{ projectId, dept, access }], reason? }: what they should have on
@@ -10,7 +10,8 @@ import { z } from "zod";
 import { audit } from "@/lib/server/audit";
 import { errorResponse, HttpError, readJson, requireUser } from "@/lib/server/data";
 import { assertActiveMembers } from "@/lib/server/people";
-import { accessOf, ACCESS_NAME, actsForAll, isStaff, kindOf, type Access } from "@/lib/roles";
+import { auditFilter } from "@/lib/server/audit-view";
+import { canSeeProfile, accessOf, ACCESS_NAME, actsForAll, isStaff, kindOf, type Access } from "@/lib/roles";
 import { DEPTS, dn, type Dept } from "@/lib/workflow";
 
 const Body = z.object({
@@ -21,8 +22,8 @@ const Body = z.object({
 async function context(id: string) {
   const { db, me } = await requireUser();
   if (!isStaff(me.role)) throw new HttpError(403, "Only an admin or regional admin can manage project access.");
-  const { data: person } = await db.from("profiles").select("id, name, email").eq("id", id).maybeSingle();
-  if (!person) throw new HttpError(404, "Member not found.");
+  const { data: person } = await db.from("profiles").select("id, name, email, is_admin, is_master").eq("id", id).maybeSingle();
+  if (!person || !canSeeProfile({ role: me.role, master: me.is_master }, person)) throw new HttpError(404, "Member not found.");
   const { data: projects } = await db.from("projects").select("id, name, kind, region, location").order("name");
   const all = (projects ?? []).map((p) => ({ id: p.id as string, name: p.name as string, kind: kindOf(p), region: p.region as string, location: (p.location as string | null) ?? null }));
   const manageable = all.filter((p) => actsForAll(me.role, p.kind, p.region, me.regions));
@@ -44,7 +45,9 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/admin/users/[id
     const { data: history } = me.role === "admin"
       ? await db.from("audit_log").select("id, at, actor_name, kind, action, before, after, project_name, reason, status, detail").eq("target", id).order("at", { ascending: false }).limit(60)
       : { data: [] };
-    return Response.json({ assigned, projects: manageable.map((p) => ({ id: p.id, name: p.name, kind: p.kind, region: p.location || p.region })), history: history ?? [] });
+    // the Members rule (lib/server/audit-view.ts): unless master admin, no records about master admin
+    const may = await auditFilter({ role: me.role, master: me.is_master });
+    return Response.json({ assigned, projects: manageable.map((p) => ({ id: p.id, name: p.name, kind: p.kind, region: p.location || p.region })), history: (history ?? []).filter(may) });
   } catch (err) {
     return errorResponse(err);
   }

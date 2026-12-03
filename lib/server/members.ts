@@ -1,15 +1,15 @@
-// Everyone onboarded into the app, with their sign-in status. Shown on Admin panel → Team members, and on the
-// Members page that every member can open (to add people). Sign-in status lives in Supabase Auth, readable only
+// Everyone onboarded into the app that the viewer may see (canSeePerson: master admins everyone, admins all but
+// master admins, regional admins no admins), with their sign-in status. Shown on Administration → Members. Sign-in status lives in Supabase Auth, readable only
 // with the secret key, so this runs on the server.
 import "server-only";
 import type { InviteProject } from "@/app/(admin)/admin/members/users-admin";
 import type { Member } from "@/lib/members";
-import { actsForAll, isStaff, kindOf, type Role } from "@/lib/roles";
+import { actsForAll, canSeeProfile, isStaff, kindOf, type Role } from "@/lib/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const latest = (...ts: (string | null | undefined)[]) => ts.filter((t): t is string => !!t).sort().at(-1) ?? null;
 
-export async function listMembers(): Promise<Member[]> {
+export async function listMembers(viewer: { role: Role; master: boolean }): Promise<Member[]> {
   const db = createAdminClient();
   const [{ data: people }, { data: auth }, { data: teams }] = await Promise.all([
     db.from("profiles").select("*").order("name"), // "*": department exists only after migration 0005
@@ -20,7 +20,8 @@ export async function listMembers(): Promise<Member[]> {
   const projects = new Map<string, Set<string>>();
   for (const t of teams ?? []) projects.set(t.user_id, (projects.get(t.user_id) ?? new Set()).add(t.project_id));
 
-  return (people ?? []).map((p) => {
+  // people the viewer may not see are left out here, on the server, so nothing about them reaches the browser
+  return (people ?? []).filter((p) => canSeeProfile(viewer, p)).map((p) => {
     const a = authById.get(p.id);
     const removed = !!a?.banned_until && new Date(a.banned_until) > new Date();
     return {

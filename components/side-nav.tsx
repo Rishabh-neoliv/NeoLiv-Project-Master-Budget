@@ -20,7 +20,7 @@ const MY_WORK: Item[] = [
 ];
 const ADMIN: Item[] = [
   ["/admin", "Admin dashboard", LayoutDashboard, "staff"],
-  ["/admin/members", "Team members", Users, "staff"],
+  ["/admin/members", "Members", Users, "staff"],
   ["/admin/live", "Live projects", FolderKanban, "staff"],
   ["/admin/test", "Demo projects", FlaskConical, "admin"],
   ["/admin/templates", "Master templates", Layers, "master"],

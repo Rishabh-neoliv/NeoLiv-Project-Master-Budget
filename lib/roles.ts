@@ -80,3 +80,16 @@ export const PERMISSIONS: [what: string, can: Record<Role, Can>][] = [
   ["Master templates (see, upload, make current)", { admin: "Master admin only", subadmin: false, member: false }],
   ["Settings and role activity", { admin: true, subadmin: false, member: false }],
 ];
+
+/** Who appears on Members (user, 2026-12-03): master admins see everyone; admins everyone except master admins;
+ *  regional admins only regional admins and members (no admins, no master admins). Hidden people are left out of the
+ *  list, its counts, member pages, search, the Settings export, and every API that acts on a person (404). Project
+ *  Team tabs and history are not affected. */
+export function canSeePerson(viewer: { role: Role; master: boolean }, person: { admin: boolean; master: boolean }) {
+  if (viewer.role === "admin") return viewer.master || !person.master;
+  if (viewer.role === "subadmin") return !person.admin;
+  return false;
+}
+/** canSeePerson for a profiles row (is_admin / is_master columns) */
+export const canSeeProfile = (viewer: { role: Role; master: boolean }, p: { is_admin?: boolean | null; is_master?: boolean | null }) =>
+  canSeePerson(viewer, { admin: !!p.is_admin, master: !!p.is_admin && !!p.is_master });
