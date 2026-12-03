@@ -1,12 +1,12 @@
 "use client";
 // The project inputs (the Project Inputs tab), section by section, with each field's Excel cell beside it. Road lines are one
 // table (width, road type, measurements). Calculated fields update as you type.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/info-tip";
 import { NumInput } from "@/components/num-input";
 import engineApi from "@/lib/engine/budget-engine";
-import { fmtCalc, fmtInput, inputKey, inputSheetOf, inr, isNum, lineKey, parseInput, sheetRef, type CellValue, type Field, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
+import { crore, fmtCalc, fmtInput, inputKey, inputSheetOf, inr, isNum, lineKey, parseInput, sheetRef, type CellValue, type Field, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
 import { tint, type Authored } from "@/lib/changes";
 import { fieldHelp } from "@/lib/field-help";
 import { fieldUses } from "@/lib/sheet-links";
@@ -48,6 +48,11 @@ const ROAD_COL_HELP: Record<string, string> = {
 const numericChoices = (f: Field) => Array.isArray(f.options) && f.options.length > 0 && f.options.every((o) => /^\d+$/.test(String(o).trim()));
 const inputCls = "h-9 w-full rounded-md border border-input bg-sheet px-2.5 tabular-nums text-ink focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30";
 const changedCls = "bg-amber-soft/60";
+// in the road table, a number ends 13px from its cell's right edge whether it sits in a box (6px cell + 6px box
+// padding + 1px border) or is plain text, so headings and numbers line up
+const NUM_PAD = "pr-[13px]!";
+const NUM_PAD_IN = "pr-[7px]";
+const roadBox = `${inputCls} px-1.5! text-right`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // Which road types the master Excel can cost (> ₹ 0) for each road line, given location and that line's measurements.
@@ -162,7 +167,8 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     const byKey = new Map(base.master.map((r) => [bKey[r.row], r.c[5]]));
     return (row: number) => byKey.get(mKey[row]);
   }, [base, snap.master]);
-  function roadDelta(f: Field) {
+  // a road line against R0: the change in its amount (Delta column) and what changed (shown under the road type)
+  function roadDelta(f: Field): { d: number; parts: string[] } | null {
     if (!base || !baseTotalOf) return null;
     const parts: string[] = [];
     if (String(draft[f.cell] ?? "") !== String(base.inputs[f.cell] ?? "")) parts.push(`Type: ${String(base.inputs[f.cell] ?? "–")} → ${String(draft[f.cell] ?? "–")}`);
@@ -172,11 +178,7 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     }
     const row = roadLineRow(m, f);
     const d = row ? num0(snap.master.find((r) => r.row === +row)?.c[5]) - num0(baseTotalOf(+row)) : 0;
-    if (Math.abs(d) < 0.5 && !parts.length) return <span className="text-soft">–</span>;
-    return <>
-      {Math.abs(d) >= 0.5 && <b className={d > 0 ? "text-bad" : "text-good"}>{d > 0 ? "+" : "−"}₹ {inr(Math.abs(d))}</b>}
-      {parts.length > 0 && <small className="block text-xs leading-snug text-soft">{parts.map((x) => <span key={x} className="block">{x}</span>)}</small>}
-    </>;
+    return { d, parts };
   }
 
   const roads = all.filter((f) => f.group === "roads");
@@ -206,7 +208,8 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     onChange(next);
   }
 
-  const avail = useMemo(() => (roads.length ? roadAvailability(m, draft) : {}), [m, draft, roads.length]);
+  // which road types have a rate at each width (the React Compiler memoises this; it changes with every draft edit anyway)
+  const avail: Record<string, Set<string>> = roads.length ? roadAvailability(m, draft) : {};
   const lightHidden = (f: Field) => typeof f.lightFor === "string" && String(draft[f.lightFor] ?? "No") === "No" && !(isNum(snap.calc[f.cell]) && (snap.calc[f.cell] as number) > 0);
 
   function control(f: Field) {
@@ -273,52 +276,102 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     const typed = roads.some((f) => f.widthCell);
     const wv = (f: Field) => (typeof f.widthCell === "string" && isNum(draft[f.widthCell]) ? (draft[f.widthCell] as number) : Infinity);
     const lines = typed ? roads.filter(used).sort((a, b) => wv(a) - wv(b) || (a.line as number) - (b.line as number)) : roads;
+    // the pieces of one road line, laid out as a table row on a wide page and as a card on a narrow one
+    const widthEl = (f: Field) => typed && typeof f.widthCell === "string"
+      ? (editable ? <NumInput className={roadBox} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onValue={(raw) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, raw))} /> : <b className={`block text-right ${NUM_PAD_IN}`}>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
+      : <b className={`block text-right ${NUM_PAD_IN}`}>{isNum(f.width) ? String(f.width) : ""} m</b>;
+    const widthProps = (f: Field) => typeof f.widthCell === "string" ? { style: paint(f.widthCell, 22), title: hover(f.widthCell) } : {};
+    const typeEl = (f: Field, delta: ReturnType<typeof roadDelta>) => {
+      const v = String(draft[f.cell] ?? "No"), ok = avail[f.cell] ?? new Set((f.options || []).map(String));
+      const opts = (f.options || []).map(String).filter((o) => ok.has(o) || o === v);
+      return <>
+        {editable ? <select className={inputCls} value={v} aria-label={`Road type for ${f.label}`} onChange={(e) => set(f.cell, e.target.value)}>
+          {opts.map((o) => <option key={o} value={o}>{o}{ok.has(o) ? "" : " – costs ₹ 0 here"}</option>)}
+        </select> : <span className="font-medium">{v}</span>}
+        {v !== "No" && typeof f.detail === "string" && <small className="mt-0.5 block text-xs leading-snug text-soft">{fmtCalc({} as Field, snap.calc[f.detail])}</small>}
+        {ok.size <= 1 && v === "No" && <small className="block text-xs text-soft">No road type has a {String(draft.C8)} rate for this width.</small>}
+        {v !== "No" && typeof f.widthCell === "string" && !(isNum(draft[f.widthCell]) && (draft[f.widthCell] as number) > 0) && <small className="block text-xs text-amber">Enter the road width.</small>}
+        {!!delta?.parts.length && <small className="mt-0.5 block text-xs leading-snug text-soft"><span className="font-medium">vs R0:</span> {delta.parts.join(" · ")}</small>}
+      </>;
+    };
+    // one measurement: a box, a worked-out number, or "–" (a road line with no length costs nothing)
+    const measure = (f: Field, key: string): { el: ReactNode; style?: CSSProperties; title?: string; box: boolean } | null => {
+      const c = all.find((x) => x.group === "roadcol" && x.road === f.cell && x.col === key);
+      if (!c) return null;
+      const lf = lenOf(f);
+      if (key !== "len" && lf && !(isNum(draft[lf.cell]) && (draft[lf.cell] as number) > 0)) return { el: <span className="text-soft">–</span>, box: false };
+      if (c.kind === "calc") return { el: <span className="tabular-nums text-soft">{fmtCalc(c, snap.calc[c.cell])}</span>, box: false };
+      const at = { style: paint(c.cell, 22), title: hover(c.cell) };
+      if (!editable) return { ...at, el: <span className={`font-medium ${changed(c.cell) ? "bg-amber-soft" : ""}`}>{fmtInput(c, draft[c.cell]) || "–"}</span>, box: false };
+      return { ...at, el: <NumInput className={`${roadBox} ${changed(c.cell) ? changedCls : ""}`} aria-label={c.label} value={fmtInput(c, draft[c.cell])} onValue={(raw) => set(c.cell, parseInput(c, raw))} />, box: true };
+    };
+    const deltaEl = (delta: ReturnType<typeof roadDelta>) => delta && Math.abs(delta.d) >= 0.5
+      ? <b className={`whitespace-nowrap ${delta.d > 0 ? "text-bad" : "text-good"}`} title={`${delta.d > 0 ? "+" : "−"}₹ ${inr(Math.abs(delta.d))}`}>{crore(delta.d / 1e7, true)}</b>
+      : <span className="text-soft">–</span>;
+    const actions = (f: Field) => typed && editable && <>
+      <Button variant="ghost" size="icon-sm" title="Add another road type for this width" aria-label="Add another road type for this width" onClick={() => addRoad(f)}>+</Button>
+      <Button variant="ghost" size="icon-sm" title="Remove this road line" aria-label="Remove this road line" onClick={() => removeRoad(f)}>×</Button></>;
+    const rowCls = (f: Field) => `${String(draft[f.cell] ?? "No") === "No" ? "text-soft" : ""} ${changed(f.cell) ? "bg-amber-soft/40" : ""}`;
+    const help = (k: string) => ROAD_COL_HELP[k] && <span aria-hidden className="ml-1 cursor-help normal-case">ⓘ</span>;
+    const capCls = "text-xs font-semibold uppercase tracking-wide text-soft";
+
     return (
-      <div className="grid gap-2">
-        <div className="overflow-x-auto rounded-md border border-line">
-          <table className="w-full min-w-[720px] text-sm">
+      <div className="@container grid gap-2">
+        {/* wide: a table whose number columns share the room left by width, road type and delta (fixed layout), so it
+            fits the page and never scrolls sideways */}
+        <div className="hidden rounded-md border border-line @[46rem]:block">
+          <table className="w-full table-fixed text-sm">
+            <colgroup><col className="w-16" /><col className="w-[24%]" />{heads.map(([k]) => <col key={k} />)}{base && <col className="w-[12%]" />}{typed && <col className="w-16" />}</colgroup>
             <thead className="bg-well text-xs uppercase tracking-wide text-soft">
-              <tr><th className="px-2 py-1.5 text-right">Width{typed ? " (m)" : ""}</th><th className="px-2 py-1.5 text-left">Road type and specification</th>
-                {heads.map(([k, h]) => <th key={k} className="px-2 py-1.5 text-right" title={ROAD_COL_HELP[k]}>{h}{ROAD_COL_HELP[k] && <span aria-hidden className="ml-1 cursor-help normal-case">ⓘ</span>}</th>)}{base && <th className="min-w-36 px-2 py-1.5 text-right">Delta vs Base Line (R0)</th>}{typed && <th />}</tr>
+              {/* headings sit at the bottom and end where the numbers below them end (cell + box padding: NUM_PAD) */}
+              <tr className="[&>th]:px-1.5 [&>th]:py-2 [&>th]:align-bottom [&>th]:font-semibold [&>th]:leading-snug"><th className={`text-right ${NUM_PAD}`}>Width{typed ? " (m)" : ""}</th><th className="text-left">Road type and specification</th>
+                {heads.map(([k, h]) => <th key={k} className={`text-right ${NUM_PAD}`} title={ROAD_COL_HELP[k]}>{h}{help(k)}</th>)}{base && <th className="text-right" title="Change in this road line's amount against the Base Line (R0)">Delta vs R0</th>}{typed && <th><span className="sr-only">Add or remove</span></th>}</tr>
             </thead>
             <tbody>
               {!lines.length && <tr><td colSpan={heads.length + 4} className="px-2 py-3 text-soft">No roads yet. Press “Add road”.</td></tr>}
               {lines.map((f) => {
-                const v = String(draft[f.cell] ?? "No"), ok = avail[f.cell] ?? new Set((f.options || []).map(String));
-                const opts = (f.options || []).map(String).filter((o) => ok.has(o) || o === v);
+                const delta = roadDelta(f);
                 return (
-                  <tr key={f.cell} className={`border-t border-line ${v === "No" ? "text-soft" : ""} ${changed(f.cell) ? "bg-amber-soft/40" : ""}`}>
-                    <td className="min-w-24 px-2 py-1" style={typeof f.widthCell === "string" ? paint(f.widthCell, 22) : undefined} title={typeof f.widthCell === "string" ? hover(f.widthCell) : undefined}>{typed && typeof f.widthCell === "string"
-                      ? (editable ? <NumInput className={`${inputCls} text-right`} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onValue={(raw) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, raw))} /> : <b>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
-                      : <b>{isNum(f.width) ? String(f.width) : ""} m</b>}</td>
-                    <td className="min-w-56 px-2 py-1" style={paint(f.cell, 22)} title={hover(f.cell)}>
-                      {editable ? <select className={inputCls} value={v} aria-label={`Road type for ${f.label}`} onChange={(e) => set(f.cell, e.target.value)}>
-                        {opts.map((o) => <option key={o} value={o}>{o}{ok.has(o) ? "" : " – costs ₹ 0 here"}</option>)}
-                      </select> : <span className="font-medium">{v}</span>}
-                      {v !== "No" && typeof f.detail === "string" && <small className="block text-xs text-soft">{fmtCalc({} as Field, snap.calc[f.detail])}</small>}
-                      {ok.size <= 1 && v === "No" && <small className="block text-xs text-soft">No road type has a {String(draft.C8)} rate for this width.</small>}
-                      {v !== "No" && typeof f.widthCell === "string" && !(isNum(draft[f.widthCell]) && (draft[f.widthCell] as number) > 0) && <small className="block text-xs text-amber">Enter the road width.</small>}
-                    </td>
+                  <tr key={f.cell} className={`border-t border-line ${rowCls(f)}`}>
+                    <td className="px-1.5 py-1.5" {...widthProps(f)}>{widthEl(f)}</td>
+                    <td className="px-1.5 py-1.5" style={paint(f.cell, 22)} title={hover(f.cell)}>{typeEl(f, delta)}</td>
                     {heads.map(([key]) => {
-                      const c = all.find((x) => x.group === "roadcol" && x.road === f.cell && x.col === key);
-                      if (!c) return <td key={key} />;
-                      // a road line with no length costs nothing, so its other measurements stay hidden
-                      const lf = lenOf(f);
-                      if (key !== "len" && lf && !(isNum(draft[lf.cell]) && (draft[lf.cell] as number) > 0)) return <td key={key} className="px-2 py-1 text-right text-soft">–</td>;
-                      if (c.kind === "calc") return <td key={key} className="px-2 py-1 text-right tabular-nums text-soft">{fmtCalc(c, snap.calc[c.cell])}</td>;
-                      if (!editable) return <td key={key} style={paint(c.cell, 22)} title={hover(c.cell)} className={`px-2 py-2 text-right font-medium ${changed(c.cell) ? "bg-amber-soft" : ""}`}>{fmtInput(c, draft[c.cell]) || "–"}</td>;
-                      return <td key={key} style={paint(c.cell, 22)} title={hover(c.cell)} className="min-w-28 px-2 py-1"><NumInput className={`${inputCls} text-right ${changed(c.cell) ? changedCls : ""}`} aria-label={c.label} value={fmtInput(c, draft[c.cell])} onValue={(raw) => set(c.cell, parseInput(c, raw))} /></td>;
+                      const x = measure(f, key);
+                      if (!x) return <td key={key} />;
+                      return <td key={key} style={x.style} title={x.title} className={`px-1.5 py-1.5 text-right ${x.box ? "" : NUM_PAD}`}>{x.el}</td>;
                     })}
-                    {base && <td className="min-w-36 px-2 py-1 text-right tabular-nums">{roadDelta(f)}</td>}
-                    {typed && <td className="whitespace-nowrap px-1">{editable && <>
-                      <Button variant="ghost" size="icon-sm" title="Add another road type for this width" onClick={() => addRoad(f)}>+</Button>
-                      <Button variant="ghost" size="icon-sm" title="Remove this road line" onClick={() => removeRoad(f)}>×</Button></>}</td>}
+                    {base && <td className="px-1.5 py-1.5 text-right tabular-nums">{deltaEl(delta)}</td>}
+                    {typed && <td className="whitespace-nowrap px-0.5 text-center">{actions(f)}</td>}
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+        {/* narrow: one card per road line, every measurement with its own label */}
+        <ul className="grid gap-2 @[46rem]:hidden">
+          {!lines.length && <li className="rounded-md border border-line px-3 py-3 text-sm text-soft">No roads yet. Press “Add road”.</li>}
+          {lines.map((f) => {
+            const delta = roadDelta(f);
+            return (
+              <li key={f.cell} className={`grid gap-2 rounded-md border border-line p-2 text-sm ${rowCls(f)}`}>
+                <div className="flex items-start gap-2">
+                  <div className="grid w-20 shrink-0 gap-1 rounded-md p-1.5" {...widthProps(f)}><span className={capCls}>Width{typed ? " (m)" : ""}</span>{widthEl(f)}</div>
+                  <div className="grid min-w-0 flex-1 gap-1 rounded-md p-1.5" style={paint(f.cell, 22)} title={hover(f.cell)}><span className={capCls}>Road type</span><div>{typeEl(f, delta)}</div></div>
+                  {typed && <div className="flex shrink-0 pt-6">{actions(f)}</div>}
+                </div>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-2 gap-y-1">
+                  {heads.map(([key, h]) => {
+                    const x = measure(f, key);
+                    if (!x) return null;
+                    return <div key={key} className="grid grid-rows-[1fr_auto] gap-1 rounded-md p-1.5" style={x.style} title={x.title ?? ROAD_COL_HELP[key]}><span className={`self-end ${capCls}`}>{h}{help(key)}</span><span className={`text-right ${x.box ? "" : NUM_PAD_IN}`}>{x.el}</span></div>;
+                  })}
+                </div>
+                {base && <div className="flex items-baseline justify-between gap-2 border-t border-line px-1.5 pt-2"><span className={capCls}>Delta vs R0</span>{deltaEl(delta)}</div>}
+              </li>
+            );
+          })}
+        </ul>
         {typed && editable && <Button variant="outline" size="sm" className="w-fit" onClick={() => addRoad()}>+ Add road</Button>}
         <p className="text-xs text-soft">Enter each road&apos;s width, length and measurements, then pick its road type. Only types the master Excel can cost for {String(draft.C8)} with these measurements are listed.</p>
       </div>

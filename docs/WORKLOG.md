@@ -94,6 +94,18 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
   (`min-w-28`, numbers right-aligned), so the Length shows in full. Checked in the browser on Sonipat Test Project1:
   no number boxes left (52 on Project Inputs, 127 on Rates are text), wheel and arrow keys leave Length unchanged,
   letters and "-" are refused, nothing saved, no console errors.
+- **Roadworks table fits the page, headings line up** (user: headings misaligned, table scrolled sideways): on a
+  wide page it is a fixed-layout table (number columns share the room; each heading ends exactly where the numbers
+  below it end, checked by measuring: 0 px off in every column) and the Delta column shows the change in ₹ Cr
+  (exact rupees on hover), with what changed ("vs R0: Length +10,350 · …") under the road type. When the section is
+  narrower than 46rem (laptops up to ~1400 px with the summary beside it, tablets, phones) each road line is a card
+  with every measurement labelled. Checked at 1920, 1440, 1280, 1024, 768 and 390 px: no sideways scroll, no clipped
+  numbers or road types. Rates tables lost their fixed minimum width (scrolled 13–153 px at 1280); now none of the
+  project tabs scrolls sideways at 1280 except Rate analysis (11 wide money columns, left as is).
+- **Calculations untouched:** only screen files changed (components, CSS); `lib/`, `lib/engine/` and the API are
+  unchanged, the same draft shows the same grand total before and after, and no saved input, revision or template
+  start value is negative (read-only check of 22 projects, 14 revisions, 21 templates), so the boxes refusing "-"
+  can't block any existing value.
 
 ## 2026-12-01
 

@@ -97,7 +97,7 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
             <section key={sheet} id={sheetId(sheet)} className="grid scroll-mt-4 gap-2 rounded-xl border border-line bg-sheet p-4">
               <h3 className="text-lg font-semibold">{sheet}</h3>
               <div className="overflow-x-auto">
-                <table className={`w-full ${notes ? "min-w-[760px]" : "min-w-[620px]"}`}>
+                <table className="w-full min-w-[520px]">
                   <thead className="bg-well text-left text-xs uppercase tracking-wide text-soft"><tr><th className="px-3 py-2">Item</th>{notes && <th className="px-3 py-2">Consideration</th>}<th className="px-3 py-2">UOM</th><th className="px-3 py-2 text-right">Master rate (₹)</th><th className="px-3 py-2 text-right">Project rate (₹)</th><th className="w-16" /></tr></thead>
                   <tbody>
                     {shown.map((r) => {
