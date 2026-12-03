@@ -153,6 +153,16 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* no up/down arrows on number boxes anywhere (numbers are typed in components/num-input.tsx) */
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
   html {
     @apply font-sans;
     color-scheme: light;

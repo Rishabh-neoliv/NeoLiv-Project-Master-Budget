@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumInput } from "@/components/num-input";
 import { crore, inr, isNum, masterRate, rateCellFor, rateIndex, snapshot, type CellValue, type Model } from "@/lib/budget";
 import { tint, type Authored } from "@/lib/changes";
 import { consideration } from "@/lib/sheet-links";
@@ -112,10 +113,10 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
                           <td className="px-3 py-2 text-right">{fmt(master)}</td>
                           <td className="w-40 px-3 py-1.5 text-right">
                             {editable ? (
-                              <input type="number" step="any" min={0} aria-label={`Project rate for ${r.item}`} placeholder={isNum(master) ? "Use master" : "no rate"} title={isNum(master) ? `Empty: the master rate (${fmt(master)}) is used` : undefined}
+                              <NumInput aria-label={`Project rate for ${r.item}`} placeholder={isNum(master) ? "Use master" : "no rate"} title={isNum(master) ? `Empty: the master rate (${fmt(master)}) is used` : undefined}
                                 className={`h-9 w-full rounded-md border bg-sheet px-2.5 text-right placeholder:italic ${changed ? "border-amber font-semibold" : "border-input"}`} value={changed ? String(mine) : ""}
-                                onChange={(e) => {
-                                  const raw = e.target.value.trim(), n = Number(raw);
+                                onValue={(text) => {
+                                  const raw = text.trim(), n = Number(raw);
                                   setRates((cur) => { const next = { ...cur }; if (raw === "" || !Number.isFinite(n) || (isNum(master) && Math.abs(n - master) < 1e-9)) delete next[r.ref]; else next[r.ref] = n; return next; });
                                 }} />
                             ) : <b>{changed ? fmt(mine) : ""}</b>}

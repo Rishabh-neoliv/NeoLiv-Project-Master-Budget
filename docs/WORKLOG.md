@@ -5,6 +5,11 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## Open items
 
+- **Microsoft 365 email: waiting for the Exchange permission** (2026-12-01). App registered ("NeoLiv Master Budget –
+  mail", single tenant), tenant/client ID and secret in `.env.local`, `MAIL_FROM=Rishabh.soni.ext@neoliv.in`.
+  `test-email.mjs`: sign-in ok, send refused (403) until an Exchange admin runs step 3 of `docs/IT request - Microsoft
+  365 email.md` (can take 2 h to apply). Then: test again, add the four `MS_*`/`MAIL_FROM` values to Vercel (the live
+  app switches from Power Automate to Microsoft 365 at once; wording unchanged), and turn the Power Automate flow off.
 - **Move to Azure** (decided 2026-12-01: full move; Microsoft sign-in for staff + email/password for outsiders):
   plan in `docs/Azure move plan.md`. Stages 1–6 prepare the code while the app stays on Supabase/Vercel, each with
   Rishabh's OK first; move day waits for Azure access from IT (checklist in the plan). **Stage 1 done** (2026-12-01);
@@ -79,8 +84,21 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 - **Reports charts:** not yet seen with real data (no `.env.local` on this PC); check Administration → Reports on
   Vercel after pushing.
 
+## 2026-12-03
+
+- **No more scroll-wheel changes to numbers** (user: a mouse scroll over a number box changed the value and so the
+  budget): every number box (Project Inputs fields, road width, road measurements, project rates) is now a plain
+  text box (`components/num-input.tsx`): no up/down arrows, the wheel and arrow keys do nothing, only digits and one
+  decimal point are taken (commas pasted from Excel are dropped), and "12." stays as typed until you leave the box.
+  A CSS rule in globals.css hides number arrows on any other box. Roadworks measurement columns are wider
+  (`min-w-28`, numbers right-aligned), so the Length shows in full. Checked in the browser on Sonipat Test Project1:
+  no number boxes left (52 on Project Inputs, 127 on Rates are text), wheel and arrow keys leave Length unchanged,
+  letters and "-" are refused, nothing saved, no console errors.
+
 ## 2026-12-01
 
+- **Microsoft 365 email set up locally:** app registration made by Rishabh; first secrets copied were the Secret
+  ID (fixed); `budget@neoliv.in` doesn't exist, so `MAIL_FROM` is Rishabh's mailbox. Sending waits for Exchange step 3.
 - **Azure move planned:** `docs/Azure move plan.md` (what changes, 6 preparation stages, move day, IT checklist,
   cost). User chose "plan + code prep" and Microsoft + email/password sign-in.
 - **Azure stage 1: files behind one door** (`lib/server/storage.ts`): every upload link, upload, download, delete and

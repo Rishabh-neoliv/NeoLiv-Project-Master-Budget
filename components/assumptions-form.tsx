@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/info-tip";
+import { NumInput } from "@/components/num-input";
 import engineApi from "@/lib/engine/budget-engine";
 import { fmtCalc, fmtInput, inputKey, inputSheetOf, inr, isNum, lineKey, parseInput, sheetRef, type CellValue, type Field, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
 import { tint, type Authored } from "@/lib/changes";
@@ -225,9 +226,9 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     }
     return (
       <span className="flex items-center gap-1.5">
-        <input id={id} type="number" inputMode="decimal" step="any" min={0} max={f.kind === "percent" ? 100 : undefined} className={inputCls} disabled={!editable}
+        <NumInput id={id} className={inputCls} disabled={!editable}
           list={numericChoices(f) ? id + "-dl" : undefined} value={fmtInput(f, v)}
-          onChange={(e) => set(f.cell, f.kind === "select" ? parseInput({ ...f, kind: "number" }, e.target.value) : parseInput(f, e.target.value))} />
+          onValue={(raw) => set(f.cell, f.kind === "select" ? parseInput({ ...f, kind: "number" }, raw) : parseInput(f, raw))} />
         {numericChoices(f) && <datalist id={id + "-dl"}>{f.options!.map((o) => <option key={String(o)} value={String(o)} />)}</datalist>}
         <span className="w-14 shrink-0 text-sm text-soft">{unit}</span>
       </span>
@@ -287,8 +288,8 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
                 const opts = (f.options || []).map(String).filter((o) => ok.has(o) || o === v);
                 return (
                   <tr key={f.cell} className={`border-t border-line ${v === "No" ? "text-soft" : ""} ${changed(f.cell) ? "bg-amber-soft/40" : ""}`}>
-                    <td className="w-24 px-2 py-1" style={typeof f.widthCell === "string" ? paint(f.widthCell, 22) : undefined} title={typeof f.widthCell === "string" ? hover(f.widthCell) : undefined}>{typed && typeof f.widthCell === "string"
-                      ? (editable ? <input type="number" step="any" min={0} className={inputCls} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onChange={(e) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, e.target.value))} /> : <b>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
+                    <td className="min-w-24 px-2 py-1" style={typeof f.widthCell === "string" ? paint(f.widthCell, 22) : undefined} title={typeof f.widthCell === "string" ? hover(f.widthCell) : undefined}>{typed && typeof f.widthCell === "string"
+                      ? (editable ? <NumInput className={`${inputCls} text-right`} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onValue={(raw) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, raw))} /> : <b>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
                       : <b>{isNum(f.width) ? String(f.width) : ""} m</b>}</td>
                     <td className="min-w-56 px-2 py-1" style={paint(f.cell, 22)} title={hover(f.cell)}>
                       {editable ? <select className={inputCls} value={v} aria-label={`Road type for ${f.label}`} onChange={(e) => set(f.cell, e.target.value)}>
@@ -306,7 +307,7 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
                       if (key !== "len" && lf && !(isNum(draft[lf.cell]) && (draft[lf.cell] as number) > 0)) return <td key={key} className="px-2 py-1 text-right text-soft">–</td>;
                       if (c.kind === "calc") return <td key={key} className="px-2 py-1 text-right tabular-nums text-soft">{fmtCalc(c, snap.calc[c.cell])}</td>;
                       if (!editable) return <td key={key} style={paint(c.cell, 22)} title={hover(c.cell)} className={`px-2 py-2 text-right font-medium ${changed(c.cell) ? "bg-amber-soft" : ""}`}>{fmtInput(c, draft[c.cell]) || "–"}</td>;
-                      return <td key={key} style={paint(c.cell, 22)} title={hover(c.cell)} className="w-24 px-2 py-1"><input type="number" step="any" min={0} className={`${inputCls} ${changed(c.cell) ? changedCls : ""}`} aria-label={c.label} value={fmtInput(c, draft[c.cell])} onChange={(e) => set(c.cell, parseInput(c, e.target.value))} /></td>;
+                      return <td key={key} style={paint(c.cell, 22)} title={hover(c.cell)} className="min-w-28 px-2 py-1"><NumInput className={`${inputCls} text-right ${changed(c.cell) ? changedCls : ""}`} aria-label={c.label} value={fmtInput(c, draft[c.cell])} onValue={(raw) => set(c.cell, parseInput(c, raw))} /></td>;
                     })}
                     {base && <td className="min-w-36 px-2 py-1 text-right tabular-nums">{roadDelta(f)}</td>}
                     {typed && <td className="whitespace-nowrap px-1">{editable && <>
