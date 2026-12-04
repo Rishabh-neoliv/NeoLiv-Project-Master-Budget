@@ -15,6 +15,10 @@
 //                                                         region each, picked when made: user, 2026-11-26)
 // POST /api/admin/users/:id  { action: "set_region", region: "MMR" }      move a regional admin to another region
 // POST /api/admin/users/:id  { action: "remove_subadmin" }  they become an ordinary member
+// POST /api/admin/users/:id  { action: "delete", confirm: "<their email>" }   delete a removed member permanently
+//                                                         (user, 2026-12-04): their sign-in and profile go; their team
+//                                                         places are dropped; the work they did stays without their
+//                                                         name ("Former member"); role activity keeps it (it stores names)
 // POST /api/admin/users/:id  { action: "set_role", role, region?, reason?, password? }
 //                                                         role "master" = master admin (migration 0009): only a master
 //                                                         admin gives it or takes it away, confirmed with their own
@@ -31,7 +35,9 @@ import { canSeeProfile, isMasterOf, MASTER_NAME, REGIONS, regionsOf, roleOf, ROL
 import { unlock, unlockedUntil } from "@/lib/server/master";
 
 const Body = z.object({
-  action: z.enum(["link", "remove", "restore", "make_admin", "remove_admin", "make_subadmin", "remove_subadmin", "set_region", "set_role"]),
+  action: z.enum(["link", "remove", "restore", "make_admin", "remove_admin", "make_subadmin", "remove_subadmin", "set_region", "set_role", "delete"]),
+  /** "delete": their email, typed to confirm */
+  confirm: z.string().max(320).optional(),
   region: z.enum(REGIONS).optional(),
   role: z.enum(["member", "subadmin", "admin", "master"]).optional(),
   reason: z.string().trim().max(300).optional(),
@@ -42,6 +48,7 @@ const roleView = (role: Role, regions: string[], master = false) => (master ? { 
 const ACTION_NAME: Record<string, string> = {
   link: "Sign-up link sent", remove: "Member removed", restore: "Member restored", make_admin: "Role changed", remove_admin: "Role changed",
   make_subadmin: "Role changed", remove_subadmin: "Role changed", set_region: "Region changed", set_role: "Role changed",
+  delete: "Member deleted permanently",
 };
 
 export async function POST(req: Request, ctx: RouteContext<"/api/admin/users/[id]">) {
@@ -50,7 +57,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/users/[id
   try {
     const { id } = await ctx.params;
     const { db, me } = await requireUser();
-    const { action, region, role, reason, password } = Body.parse(await readJson(req));
+    const { action, region, role, reason, password, confirm } = Body.parse(await readJson(req));
     tried = { db, me, target: { id, name: "", email: "" }, action, reason };
     if (id === me.id && action !== "remove_admin") throw new HttpError(400, "That's your own account.");
     const { data: person } = await db.from("profiles").select("*").eq("id", id).single();
@@ -74,10 +81,28 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/users/[id
     if (["remove", "restore"].includes(action) && !manages)
       throw new HttpError(403, me.role === "subadmin" ? `${person.name} is ${theirs === "admin" ? "an admin" : "a regional admin"}. Only an admin can do this.` : "Only an admin or regional admin can do this.");
     if (["make_admin", "remove_admin", "make_subadmin", "remove_subadmin", "set_region", "set_role"].includes(action) && me.role !== "admin") throw new HttpError(403, "Only an admin can change roles.");
+    if (action === "delete" && me.role !== "admin") throw new HttpError(403, "Only an admin can delete someone permanently.");
     const { data: { user } } = await db.auth.admin.getUserById(id);
     if (!user) throw new HttpError(404, "Member not found.");
     const removed = !!user.banned_until && new Date(user.banned_until) > new Date();
 
+    if (action === "delete") {
+      // admins only, removed people only, confirmed with their email (user, 2026-12-04)
+      if (theirs === "admin") throw new HttpError(400, `${person.name} is an admin. Remove their admin role and remove them first.`);
+      if (!removed && !person.removed_at) throw new HttpError(400, `Remove ${person.name} first. Only removed people can be deleted permanently.`);
+      if ((confirm ?? "").trim().toLowerCase() !== String(person.email).toLowerCase()) throw new HttpError(400, `Type ${person.email} to confirm.`);
+      // the work they did stays, without their name (as scripts/delete-user.mjs)
+      for (const [table, col] of [["activity", "by"], ["versions", "frozen_by"], ["projects", "created_by"], ["projects", "updated_by"], ["files", "uploaded_by"]] as const) {
+        const { error } = await db.from(table).update({ [col]: null }).eq(col, id);
+        if (error) throw new HttpError(500, `Couldn't clear their name from ${table}: ${error.message}. Nothing was deleted.`);
+      }
+      const { error: tErr } = await db.from("project_members").delete().eq("user_id", id);
+      if (tErr) throw new HttpError(500, `Couldn't drop their team places: ${tErr.message}`);
+      await log("member", null, { status: "removed", email: person.email, role: wasRole.label });
+      const { error } = await db.auth.admin.deleteUser(id); // the profile goes with it
+      if (error) throw new HttpError(500, error.message);
+      return Response.json({ ok: true });
+    }
     if (action === "link") {
       // links are sent by admins and regional admins only (user, 2026-11-27: ordinary members no longer invite people)
       if (me.role === "member") throw new HttpError(403, "Only an admin or regional admin can send sign-up links.");
@@ -168,7 +193,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/users/[id
     if (err instanceof z.ZodError) return Response.json({ error: "Invalid request" }, { status: 400 });
     // a refused attempt (not allowed) is recorded too
     if (tried && err instanceof HttpError && err.status === 403)
-      await audit(tried.db, { actor: tried.me, target: tried.target, kind: ["link"].includes(tried.action) ? "invite" : ["remove", "restore"].includes(tried.action) ? "member" : "role", action: ACTION_NAME[tried.action] ?? tried.action, reason: tried.reason, status: "failed", detail: err.message });
+      await audit(tried.db, { actor: tried.me, target: tried.target, kind: ["link"].includes(tried.action) ? "invite" : ["remove", "restore", "delete"].includes(tried.action) ? "member" : "role", action: ACTION_NAME[tried.action] ?? tried.action, reason: tried.reason, status: "failed", detail: err.message });
     return errorResponse(err);
   }
 }

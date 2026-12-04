@@ -48,7 +48,7 @@ node --env-file=.env.local scripts/check-access.mjs   # RLS (Live/Test, roles, r
 node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev running: uploads, downloads, deletes in all three stores: 16 checks (own test accounts and Demo project)
 npx jiti scripts/check-live.mts                       # with npm run dev running: live channels, presence, typing, save announcements, parallel autosaves, history merge: 19 checks (own test accounts)
 node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions, non-master admins on templates: 41 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
-node --env-file=.env.local scripts/check-removal.mjs     # with npm run dev running: remove → signed out → password refused → access request → approve/decline: 23 checks (own test accounts)
+node --env-file=.env.local scripts/check-removal.mjs     # with npm run dev running: remove → signed out → password refused → access request → approve/decline → delete permanently: 30 checks (own test accounts)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
 node --env-file=.env.local scripts/test-email.mjs
@@ -103,7 +103,9 @@ node --env-file=.env.local scripts/test-email.mjs
   Their password sign-in shows `REMOVED_SIGNIN` ("Invalid email…", `lib/access.ts`). A refused Microsoft sign-in
   (removed or never added) offers **Ask an admin for access** (`access_requests`, server-only, `@neoliv.in` only, no
   email); staff answer it on Members (Restore / Invite / Close / Decline, `/api/admin/access-requests/[id]`) and see it
-  in the bell. `scripts/check-removal.mjs` tests all of it (23 checks).
+  in the bell. **Delete permanently…** (⋯ on a removed member; admins only, typed email, user 2026-12-04) deletes
+  the sign-in and profile; their work stays without a name ("Former member"), role activity keeps the record.
+  `scripts/check-removal.mjs` tests all of it (30 checks).
 - **Sign-in:** email + password, and "Sign in with Microsoft" (Supabase Azure provider, single-tenant NeoLiv,
   shown when `NEXT_PUBLIC_MICROSOFT_SIGNIN=on`; docs/Microsoft sign-in.md). Only people the admin added can get
   in: Supabase's "Allow new users to sign up" must stay **off** (check-access.mjs checks it).

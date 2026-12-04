@@ -64,6 +64,8 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
   // the role and project-access pop-ups (components/member-access-dialogs.tsx)
   const [roleFor, setRoleFor] = useState<Member | null>(null);
   const [accessFor, setAccessFor] = useState<Member | null>(null);
+  // "Delete permanently…" on a removed member (admins; user, 2026-12-04)
+  const [deleting, setDeleting] = useState<Member | null>(null);
 
   // tabs, filters, paging
   const [tab, setTab] = useState<Tab>("all");
@@ -280,6 +282,7 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
                                 ...(m.status !== "removed" ? [{ label: "Project access…", run: () => setAccessFor(m) }] : []),
                                 ...(isAdmin && m.id === meId && admins > 1 && !m.isMaster ? [{ label: "Stop being admin", run: () => setAdmin(m, false) }] : []),
                                 ...(!m.isAdmin && m.id !== meId && m.status !== "removed" ? [{ label: "Remove…", run: () => setRemoved(m, true), danger: true }] : []),
+                                ...(isAdmin && !m.isAdmin && m.id !== meId && m.status === "removed" ? [{ label: "Delete permanently…", run: () => setDeleting(m), danger: true }] : []),
                               ]} />
                             </>
                             : m.status === "invited" && <Button size="sm" variant="outline" disabled={rowBusy(m)} onClick={() => newLink(m)} title="Emails them a fresh link to set their password" className="ml-1">Resend invite</Button>}
@@ -356,6 +359,11 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
           return true;
         }} />
       {roleFor && <RoleDialog member={roleFor} canMaster={master} onClose={() => setRoleFor(null)} onDone={() => { setRoleFor(null); router.refresh(); }} />}
+      {deleting && <DeleteDialog member={deleting} busy={busyId === deleting.id} onClose={() => setDeleting(null)}
+        onDelete={async (confirm) => {
+          const out = await call(`/api/admin/users/${deleting.id}`, "POST", { action: "delete", confirm }, deleting.id);
+          if (out) { toast.success(`${deleting.name} is deleted permanently.`); setDeleting(null); }
+        }} />}
       {accessFor && <ProjectAccessDialog member={accessFor} isAdmin={isAdmin} onClose={() => setAccessFor(null)} onDone={() => { setAccessFor(null); router.refresh(); }} />}
     </div>
   );
@@ -378,6 +386,35 @@ function RowMenu({ name, items, disabled }: { name: string; items: { label: stri
         {danger.map((i) => <DropdownMenuItem key={i.label} variant="destructive" onClick={i.run}>{i.label}</DropdownMenuItem>)}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+// Deleting a removed member for good: they type the email to confirm (user, 2026-12-04)
+function DeleteDialog({ member, busy, onClose, onDelete }: { member: Member; busy: boolean; onClose: () => void; onDelete: (confirm: string) => void }) {
+  const [typed, setTyped] = useState("");
+  const ok = typed.trim().toLowerCase() === member.email.toLowerCase();
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={(e) => { e.preventDefault(); if (ok) onDelete(typed); }} className="grid gap-4">
+          <DialogHeader>
+            <DialogTitle className="text-lg text-bad">Delete {member.name} permanently?</DialogTitle>
+            <DialogDescription>
+              Their sign-in and profile are deleted from the database and can&apos;t be brought back: Restore won&apos;t work after this.
+              The work they did on projects stays, shown as “Former member”. Role activity keeps a record that you deleted them.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-1.5">
+            <Label htmlFor="del-confirm">Type <b className="font-medium">{member.email}</b> to confirm</Label>
+            <Input id="del-confirm" autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" variant="destructive" disabled={!ok || busy}>{busy ? "Deleting…" : "Delete permanently"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

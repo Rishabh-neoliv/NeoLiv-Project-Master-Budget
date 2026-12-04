@@ -103,6 +103,27 @@ try {
   const dec = await call(bossC, "POST", `/api/admin/access-requests/${nr.id}`, { action: "decline" });
   const { data: decRow } = await admin.from("access_requests").select("status, decided_by").eq("id", nr.id).single();
   check("decline closes it", dec.status === 200 && decRow?.status === "declined" && decRow.decided_by === boss.id, JSON.stringify(decRow));
+
+  // deleting permanently (admins only, removed people only, typed email)
+  const gone = await person("delete");
+  const sub = await person("sub", { is_subadmin: true, regions: ["NCR"] });
+  const subC = (await signIn(sub.email)).cookie;
+  const early2 = await call(bossC, "POST", `/api/admin/users/${gone.id}`, { action: "delete", confirm: gone.email });
+  check("an active member can't be deleted (remove first)", early2.status === 400, `${early2.status}`);
+  await call(bossC, "POST", `/api/admin/users/${gone.id}`, { action: "remove" });
+  const bySub = await call(subC, "POST", `/api/admin/users/${gone.id}`, { action: "delete", confirm: gone.email });
+  check("a regional admin can't delete", bySub.status === 403, `${bySub.status}`);
+  const wrong = await call(bossC, "POST", `/api/admin/users/${gone.id}`, { action: "delete", confirm: "someone@neoliv.in" });
+  check("a wrong confirmation email is refused", wrong.status === 400, `${wrong.status}`);
+  const { data: before } = await admin.from("profiles").select("id").eq("id", gone.id).maybeSingle();
+  check("…and nothing was deleted", !!before);
+  const del = await call(bossC, "POST", `/api/admin/users/${gone.id}`, { action: "delete", confirm: gone.email.toUpperCase() });
+  check("an admin deletes the removed member", del.status === 200, del.text.slice(0, 120));
+  const { data: after } = await admin.from("profiles").select("id").eq("id", gone.id).maybeSingle();
+  const { data: authAfter } = await admin.auth.admin.getUserById(gone.id);
+  check("their profile and sign-in are gone", !after && !authAfter?.user);
+  const { data: logRow } = await admin.from("audit_log").select("action, target_email").eq("target", gone.id).eq("action", "Member deleted permanently").eq("status", "success").maybeSingle();
+  check("role activity records it, with their email", logRow?.target_email === gone.email, JSON.stringify(logRow));
 } catch (e) {
   failed++; console.log("FAIL", e.message);
 } finally {

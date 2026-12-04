@@ -92,6 +92,13 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-04
 
+- **Delete permanently** (user): Members → ⋯ on a **removed** member → "Delete permanently…" (admins only; user's
+  choice: admins, and only after Remove). The pop-up asks to type their email. Deletes their sign-in and profile and
+  their team places; activity, frozen versions, project created/updated-by and file uploads stay without their name
+  ("Former member"); role activity records "Member deleted permanently" with their name and email (it stores names).
+  Admins can't be deleted (remove the role, then remove them). `action: "delete"` on `/api/admin/users/:id`.
+  check-removal now 30/30 (7 delete checks), check-api-access 41/41, tsc + eslint.
+
 - **Removing someone signs them out at once; Microsoft sign-ins without access can ask an admin** (user; migration
   0011, run by Rishabh). Remove… now also sets `profiles.removed_at` and ends their sign-ins (`end_sessions`);
   `proxy.ts` checks it on every page and API call (pages → `/login?error=removed`, "You've been signed out because
