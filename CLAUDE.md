@@ -139,6 +139,8 @@ node --env-file=.env.local scripts/test-email.mjs
   become plain formulas at import (the engine has no TRANSPOSE). `model.amounts = "crore"`: snapshot() turns
   line amounts into rupees (the app's unit), and the upload refuses lines mixing rupees and crores.
   `SHEET_RENAMES` carries project rates across renamed sheets. Check a V2 workbook offline with check-template-v2.
+  V2 has two Project Inputs revisions (`model.formRev`): 1 = 25 Nov, 2 = 3 Dec 2026 (Subgrade, Soil Reusage, Shoulder
+  at rows 34-36, rows below +3); the upload picks one by the labels (`pickV2Form`). A new row layout needs a new revision there.
 - **Who changed what** (`lib/changes.ts`): each person a colour (`--who-1..8` in globals.css); inputs, road cells
   and rates changed in the shown revision are tinted by whoever changed them last. Derived from `activity.details`
   (saves carry `rev`; rate changes by time), so every save must keep recording its field changes.

@@ -92,6 +92,36 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-04
 
+- **3 Dec 2026 master is current** (20261203-1820, Project Inputs revision 2; Rishabh uploaded it and made it current).
+  Checked first on a throwaway Demo project (sample total ₹ 42.36 Cr = Excel; Subgrade 0 m, Soil Reusage 80 %, Shoulder
+  1:3), then deleted it. With the user's OK all 11 open drafts were moved onto it (`scripts/move-drafts.mts --apply`,
+  Activity line "Moved the draft…", by Rishabh as Admin); every value carried to its new row; Sonipat Phase II and
+  Sonipat Trial 2 (frozen) untouched.
+- **Fix: a page still on the old template saved into the wrong boxes.** Parth's open Grand Forest (Imagica) page
+  autosaved 40 s after the move with the old rows: 338 / 270 went into Sewer Line / Storm Water Drain (they were STP /
+  WTP capacity, which also got them). Both put back to "Single Side" (Activity: "Corrected 2 field(s)…"; total
+  unchanged). Now every autosave and submit sends its template; the draft and rates routes refuse another one (412,
+  "Reload the page"), and a page whose draft moves drops its unsaved changes with a message (`useAutosave` `scope`).
+  tsc and eslint pass; build and check scripts not rerun yet.
+
+- **ⓘ beside Infra and Non-infra** on the project page's summary (user): each lists the Master Budget sections it is
+  made of with their amounts, then the sheet's total line. Infra (A) = Roadworks + Site Infra Works + Services +
+  Signage and Street Furniture + Preliminaries; Non-infra = "OSBL + Retaining Wall + Plot Levelling – Total (B)" =
+  Retaining wall + Plot Levelling + OSBL (`partLines()` in lib/budget.ts). Checked on Sonipat New 2: the sections add
+  up to ₹ 40.27 Cr and ₹ 1.21 Cr.
+- **Master workbook saved 3 Dec 2026 refused at upload** ("24 labels moved"): its Project Inputs sheet has three new
+  Roadworks inputs at rows 34-36 (**Subgrade** in m, sample 0; **Soil Reusage**, 0.8, feeds "Backfilling – from In
+  Site"; **Shoulder**, drop-down 1:1 / 1:2 / 1:3, feeds the Shoulder lines), and every row from 34 down moved three
+  lower. Additional Inputs and the rate sheets unchanged; Saucer Drain gained "None" (read from the workbook's list).
+  With the user's OK: `lib/template-forms.ts` now has two version-2 form revisions (1 = 25 Nov, 2 = 3 Dec;
+  `v2Sections`, `v2Anchors`, `pickV2Form`), each workbook matched to one by its labels; a workbook on another revision
+  than the current template's starts from that revision's form (`model.formRev`). Soil Reusage shows as a percentage
+  (user). Checked offline (check-template-v2): the new workbook matches revision 2, 1,391 formulas recalculate like
+  Excel, sample total = Excel's (₹ 42.3634 Cr), 141 fields filled; the 25 Nov workbook still matches revision 1. A
+  dry run moving Sonipat New 2 onto it: all 138 values carried by name, none dropped, new inputs at 0 / 80 % / 1:3,
+  total ₹ 43.55 → 42.14 Cr (the new workbook's formulas and rates); nothing saved. Not uploaded: Rishabh uploads it in
+  Master templates. (check-template-v2's last step needs `_legacy/`, not on this PC.)
+
 - **Live editing, like a shared Google doc** (user: "when something changes it should change for everyone at the same
   time without refreshing"; chose autosave, lock a box while someone is in it, and everything live). The old live
   reload never worked (Supabase sent no table-change events). Now:

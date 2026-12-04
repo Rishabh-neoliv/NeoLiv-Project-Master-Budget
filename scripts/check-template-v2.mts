@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 import { anchorChanges, buildModel, layoutOf, parseWorkbook, recalcCheck, type TplModel } from "../lib/template-import";
-import { V2_ANCHORS, v2Base } from "../lib/template-forms";
+import { pickV2Form, v2Base } from "../lib/template-forms";
 import { amountUnitProblems, inputKey, marks, migrateInputs, rateIndex, snapshot, type Model } from "../lib/budget";
 import workbookApi from "../lib/engine/workbook.js";
 import engineApi from "../lib/engine/budget-engine.js";
@@ -25,10 +25,10 @@ const check = (label: string, ok: boolean, more = "") => { console.log(`${ok ? "
 const bytes = fs.readFileSync(file);
 const wb = await parseWorkbook(bytes);
 check("layout is version 2 (LOCATION in Project Inputs!B8)", layoutOf(wb) === "V2", String(layoutOf(wb)));
-const anchors = anchorChanges(V2_ANCHORS, wb);
-check(`labels beside the ${Object.keys(V2_ANCHORS).length} inputs and headings`, !anchors.length, anchors.slice(0, 5).join("; "));
+const form = pickV2Form((a) => anchorChanges(a, wb)), anchors = form.moved;
+check(`labels beside the inputs and headings (Project Inputs revision ${form.rev})`, !anchors.length, anchors.slice(0, 5).join("; "));
 
-const { model, errors, warnings } = buildModel(v2Base() as unknown as TplModel, wb, path.basename(file));
+const { model, errors, warnings } = buildModel(v2Base(undefined, form.rev) as unknown as TplModel, wb, path.basename(file));
 check("model built without errors", !errors.length, errors.join(" | "));
 for (const w of warnings) console.log("     warning:", w);
 const m = model as unknown as Model;

@@ -169,6 +169,22 @@ export function grandTotalLines(master: MasterRow[], perAcre = false): [string, 
   return parts.map((r) => [String(r!.c[0]).trim(), (r!.c[5] as number) / (perAcre ? (acre as number) : 1)]);
 }
 
+/** What Infra (A) or Non-infra (B) is made of, from the Master Budget's own lines (₹): each section (Roadworks, Site
+ *  Infra Works, … / Retaining wall, Plot Levelling, OSBL) with its amount, then the sheet's total line ("INFRA COST -
+ *  TOTAL (A)", "OSBL + Retaining Wall + Plot Levelling- TOTAL (B)"). For the ⓘ beside the project page's summary. */
+export function partLines(master: MasterRow[], part: "infra" | "noninfra"): [string, number][] | null {
+  const mk = marks(master);
+  if (mk.infra === null) return null;
+  const totalRow = part === "infra" ? mk.infra
+    : mk.noninfra ?? master.find((r) => r.row > mk.infra! && rowKind(r) === "total" && /total/i.test(String(r.c[0])) && !/acre/i.test(String(r.c[0])))?.row ?? null;
+  const total = master.find((r) => r.row === totalRow);
+  if (!total || !isNum(total.c[5])) return null;
+  const from = part === "infra" ? 0 : mk.infra;
+  const heads = master.filter((r) => r.row > from && r.row < totalRow! && rowKind(r) === "head" && isNum(r.c[5]));
+  const name = (v: CellValue) => String(v ?? "").trim().replace(/\s*-\s*TOTAL/i, " – Total");
+  return [...heads.map((r) => [String(r.c[1] ?? "").trim(), r.c[5] as number] as [string, number]), [name(total.c[0]), total.c[5]]];
+}
+
 /** The contingency the master template adds on the cost of construction ("ADD: 5% for Contingencies"). Used where
  *  only a project's grand total is stored (the project list) to show the total before it. */
 export const CONTINGENCY = 0.05;

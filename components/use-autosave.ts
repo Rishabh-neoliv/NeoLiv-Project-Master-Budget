@@ -5,6 +5,9 @@
 // way goes in the next. A save that fails because others were saving, the server was busy or the connection dropped is
 // tried again every 5 s; one the server refuses (the draft was frozen, say) waits until you change something. Closing
 // or leaving the page sends what is left.
+// `scope` is the master template the page shows: changes are keyed by its cells, so when the draft moves to another
+// template (rows can move, 2026-12-04) the changes not saved yet are dropped instead of landing in the wrong boxes, and
+// the server refuses a save from a page still on the old one (412).
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 export type SaveState = "saved" | "pending" | "saving" | "error";
@@ -25,11 +28,20 @@ function drop<V>(cur: Record<string, V>, sent: Record<string, V>) {
   return next;
 }
 
-export function useAutosave<V>(url: string, enabled: boolean, opts: { body: (sent: Record<string, V>) => unknown; onSaved: (sent: Record<string, V>) => void }): Autosave<V> {
+export function useAutosave<V>(url: string, enabled: boolean, opts: { scope: string; body: (sent: Record<string, V>) => unknown; onSaved: (sent: Record<string, V>) => void }): Autosave<V> {
   const [mine, setMine] = useState<Record<string, V>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ msg: string; retry: boolean } | null>(null);
   const mineRef = useRef<Record<string, V>>({});
+  // the draft moved to another template: what wasn't saved belongs to the old boxes
+  const [scope, setScope] = useState(opts.scope);
+  if (scope !== opts.scope) {
+    setScope(opts.scope);
+    if (Object.keys(mine).length) setError({ msg: "The draft was moved to a new master template, so your last changes weren't saved. Please make them again.", retry: false });
+    else setError(null);
+    setMine({});
+  }
+  useEffect(() => { mineRef.current = {}; }, [scope]);
   const optsRef = useRef(opts);
   useEffect(() => { optsRef.current = opts; });
   const flight = useRef<Promise<boolean> | null>(null);

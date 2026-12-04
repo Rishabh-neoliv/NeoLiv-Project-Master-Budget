@@ -10,14 +10,16 @@ import { errorResponse, HttpError, readJson, loadModel, requireMember } from "@/
 import { recordEdit, type Change } from "@/lib/server/history";
 import { canEditRates, revLabel } from "@/lib/workflow";
 
-const Body = z.object({ set: z.record(z.string().regex(/^[^!]+![A-Z]+\d+$/), z.number().finite().nonnegative().nullable()) });
+// template: the master template the page was showing (a page on an older one is refused: its rows may have moved)
+const Body = z.object({ set: z.record(z.string().regex(/^[^!]+![A-Z]+\d+$/), z.number().finite().nonnegative().nullable()), template: z.string().max(40).optional() });
 
 export async function PUT(req: Request, ctx: RouteContext<"/api/projects/[id]/rates">) {
   try {
     const { id } = await ctx.params;
     const { db, me, project: p, myDepts, deptLabel } = await requireMember(id);
     if (!canEditRates(p.status, myDepts)) throw new HttpError(403, "Rates can be changed by the project's team while a draft is open. Start a new version first.");
-    const { set } = Body.parse(await readJson(req));
+    const { set, template } = Body.parse(await readJson(req));
+    if (template && template !== p.template) throw new HttpError(412, "The draft was moved to a new master template. Reload the page, then change the rate again.");
     const m = await loadModel(p.template);
     const known = new Set(rateIndex(m).flatMap((r) => Object.values(r.cells)));
     const fmt = (x: unknown) => (isNum(x) ? inr(x, Number.isInteger(x) ? 0 : 2) : "master");

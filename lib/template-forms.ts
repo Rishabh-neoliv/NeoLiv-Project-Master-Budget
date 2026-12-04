@@ -8,6 +8,13 @@
 // calculated. One exception, as in the earlier form: Road Length can be typed to spread a total over the road lines.
 // Drop-down choices are read from the workbook's lists at upload; the ones here are only a fallback.
 // Labels match the earlier form wherever the meaning is the same, so "Move to the new template" carries values.
+//
+// Two revisions of the version-2 Project Inputs sheet (each workbook is matched to one by the labels beside its inputs,
+// pickV2Form):
+//   1  master of 25 Nov 2026 (template 20261127-1539 and earlier version-2 saves)
+//   2  master saved 3 Dec 2026: three new Roadworks inputs at rows 34-36 (Subgrade, Soil Reusage, Shoulder) and every
+//      Project Inputs row from 34 down three rows lower (Site Cleaning 36 → 39 … CCTV 64 → 67). Additional Inputs
+//      and the rate sheets are unchanged. User's OK, 2026-12-04 (Soil Reusage shown as a percentage).
 import type { Field, Section } from "./budget";
 
 const WIDTHS = [9, 10, 12, 15, 18, 20, 24, 30, 32];
@@ -35,7 +42,7 @@ const lights: Field[] = WIDTHS.map((w, i) => ({
   note: "One light every 15 m of road; both sides from 15 m wide", lightFor: `C${21 + i}`, lightWidth: `B${21 + i}`,
 }));
 
-export const V2_SECTIONS: Section[] = [
+const V2_SECTIONS: Section[] = [
   { title: "General", fields: [
     { cell: "C8", label: "Location", kind: "select", note: "Picks the location rate column in every sheet", options: ["MMR", "NCR", "Alibaug", "Nagpur"] },
     { cell: "C9", label: "Project Area", kind: "number", unit: "Acre" },
@@ -108,7 +115,7 @@ export const V2_SECTIONS: Section[] = [
 ];
 
 /** The label the form expects beside its inputs: a workbook where these differ has moved rows. */
-export const V2_ANCHORS: Record<string, string> = {
+const V2_ANCHORS: Record<string, string> = {
   ...Object.fromEntries(([
     [8, "LOCATION"], [9, "Acre"], [10, "Plot Efficiency"], [11, "Average Plot Size (Sq.Ft)"], [12, "No of Plots"], [14, "Road Length (RMT)"],
     [15, "Road Percentage %"], [16, "Project Duration"], [17, "Project Terrain Type"], [20, "Road Width"], [30, "Hard Rock %"], [31, "Soft Soil %"],
@@ -128,6 +135,47 @@ export const V2_ANCHORS: Record<string, string> = {
   ...Object.fromEntries(WIDTHS.map((_, i) => [`${AI}A${44 + i}`, "Road Width"])),
 };
 
+export type V2Rev = 1 | 2;
+// revision 2: Project Inputs rows from 34 down are three lower; Additional Inputs cells stay put
+const NEW_ROWS_FROM = 34, NEW_ROWS = 3;
+const lower = (ref: unknown) => {
+  if (typeof ref !== "string" || ref.includes("!")) return ref;
+  const m = /^([A-Z]+)(\d+)$/.exec(ref);
+  return m && Number(m[2]) >= NEW_ROWS_FROM ? `${m[1]}${Number(m[2]) + NEW_ROWS}` : ref;
+};
+const REV2_NEW: Field[] = [
+  { cell: "C34", label: "Subgrade", kind: "number", unit: "m", note: "Subgrade depth under the roads" },
+  { cell: "C35", label: "Soil Reusage", kind: "percent", unit: "%", note: "Share of the soil used inside the site for backfilling" },
+  { cell: "C36", label: "Shoulder", kind: "select", options: ["1:1", "1:2", "1:3"], note: "Road shoulder slope" },
+];
+
+/** The input form of a version-2 revision (see the top of this file). */
+export function v2Sections(rev: V2Rev): Section[] {
+  if (rev === 1) return V2_SECTIONS;
+  return V2_SECTIONS.map((sec) => ({
+    ...sec,
+    fields: [
+      ...sec.fields.map((f) => ({ ...f, cell: lower(f.cell) as string, ...Object.fromEntries((["detail", "unit_cell", "widthCell", "lightFor", "lightWidth"] as const).filter((k) => k in f).map((k) => [k, lower(f[k])])) }) as Field),
+      ...(sec.title === "Roadworks" ? REV2_NEW : []),
+    ],
+  }));
+}
+/** The labels a version-2 revision expects beside its inputs. */
+export function v2Anchors(rev: V2Rev): Record<string, string> {
+  if (rev === 1) return V2_ANCHORS;
+  const out: Record<string, string> = {};
+  for (const [ref, label] of Object.entries(V2_ANCHORS)) {
+    const m = /^Project Inputs!([A-Z]+)(\d+)$/.exec(ref);
+    out[m ? `Project Inputs!${lower(`${m[1]}${m[2]}`)}` : ref] = label;
+  }
+  return { ...out, "Project Inputs!B34": "Subgrade", "Project Inputs!B35": "Soil Reusage", "Project Inputs!B36": "Shoulder" };
+}
+/** Which revision a version-2 workbook is on: the one whose labels all match, else the closest (with what differs). */
+export function pickV2Form(changes: (anchors: Record<string, string>) => string[]): { rev: V2Rev; moved: string[] } {
+  const tries = ([2, 1] as V2Rev[]).map((rev) => ({ rev, moved: changes(v2Anchors(rev)) }));
+  return tries.find((t) => !t.moved.length) ?? tries.sort((a, b) => a.moved.length - b.moved.length)[0]!;
+}
+
 /** The sheets a version-2 workbook must have for the budget. */
 const V2_SHEETS = ["Project Inputs", "Additional Inputs", "Master Budget", "Roadworks", "Site Infra", "Electrical", "Water Supply", "Landscape & Amenities", "OSBL", "Preliminaries"];
 
@@ -144,12 +192,13 @@ const V2_RATES = [
 
 /** A starting model for the first version-2 workbook: the form, rate tables and sheets; buildModel fills the rest
  *  (cells, sample values, Master Budget rows, rate rows) from the workbook. */
-export function v2Base(stamp = "v2") {
-  const inputs = V2_SECTIONS.flatMap((s) => s.fields).filter((f) => f.kind !== "calc");
+export function v2Base(stamp = "v2", rev: V2Rev = 1) {
+  const sections = v2Sections(rev);
+  const inputs = sections.flatMap((s) => s.fields).filter((f) => f.kind !== "calc");
   const defaults: Record<string, null> = {};
   for (const f of inputs) { defaults[f.cell] = null; if (typeof f.widthCell === "string") defaults[f.widthCell] = null; }
   return {
-    stamp, sheetLayout: "V2", inputSheet: "Project Inputs", sections: V2_SECTIONS, defaults, layout: [],
+    stamp, sheetLayout: "V2", formRev: rev, inputSheet: "Project Inputs", sections, defaults, layout: [],
     rates: V2_RATES.map((r) => ({ ...r, rows: [] as number[] })),
     cells: Object.fromEntries(V2_SHEETS.map((s) => [s, {}])) as Record<string, Record<string, never>>,
   };

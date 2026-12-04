@@ -54,7 +54,8 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
     });
   }
   const autosave = useAutosave<Rate>(`/api/projects/${projectId}/rates`, editable, {
-    body: (sent) => ({ set: sent }),
+    scope: m.stamp,
+    body: (sent) => ({ set: sent, template: m.stamp }),
     onSaved: (sent) => { const now = Date.now(); setRecent((r) => ({ ...r, ...Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, { v, at: now }])) })); refreshSoon(); },
   });
   const rates = useMemo(() => {

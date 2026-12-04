@@ -3,7 +3,7 @@
 import "server-only";
 import { inputSheetOf, isNum, migrateInputs, rateIndex, sheetNow, snapshot, type Model } from "@/lib/budget";
 import { anchorChanges, buildModel, formChanges, layoutOf, parseWorkbook, recalcCheck, type TplModel } from "@/lib/template-import";
-import { V2_ANCHORS, v2Base } from "@/lib/template-forms";
+import { pickV2Form, v2Base } from "@/lib/template-forms";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { HttpError, loadTemplateXlsx } from "./data";
 
@@ -36,11 +36,16 @@ export async function checkTemplate(db: Db, bytes: Uint8Array, source: string): 
   const layout = layoutOf(wb), curV2 = (cur.model as unknown as TplModel).sheetLayout === "V2";
   if (!layout) throw new HttpError(400, "This doesn't look like a master budget workbook: neither Project Inputs nor Assumptions has “LOCATION” in B8.");
   if (layout === "V1" && curV2) throw new HttpError(400, "This workbook has the older input layout (inputs on the Assumptions sheet), but the current master template is version 2 (inputs on Project Inputs). Upload a version-2 workbook.");
-  const base = layout === "V2" && !curV2 ? (v2Base() as unknown as TplModel) : (cur.model as unknown as TplModel);
+  // version 2 has had two Project Inputs layouts (lib/template-forms.ts): the workbook is matched to one by its labels.
+  // On the current template's form it carries that form over; on another (the first version-2 workbook, or the
+  // 3 Dec 2026 rows) it starts from that revision's form
+  const v2 = layout === "V2" ? pickV2Form((anchors) => anchorChanges(anchors, wb)) : null;
+  const curRev = Number((cur.model as unknown as TplModel).formRev ?? 1);
+  const base = v2 && (!curV2 || v2.rev !== curRev) ? (v2Base(undefined, v2.rev) as unknown as TplModel) : (cur.model as unknown as TplModel);
   const { model, errors, warnings } = buildModel(base, wb, source);
 
   // the input form writes into fixed cells: they must still hold what the form expects
-  const moved = layout === "V2" ? anchorChanges(V2_ANCHORS, wb) : formChanges(cur.model as unknown as TplModel, await parseWorkbook(await loadTemplateXlsx(cur.stamp)), wb);
+  const moved = v2 ? v2.moved : formChanges(cur.model as unknown as TplModel, await parseWorkbook(await loadTemplateXlsx(cur.stamp)), wb);
   if (moved.length) errors.push(`The input sheets' layout changed (${moved.length} label(s) moved, added or renamed), e.g. ${moved.slice(0, 4).join("; ")}. `
     + "The input form would write into the wrong cells, so this template needs the form updated by the developer first.");
 

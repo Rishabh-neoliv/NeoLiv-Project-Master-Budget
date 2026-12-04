@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InfoTip, SumLines } from "@/components/info-tip";
 import { TopTools } from "@/components/top-tools";
-import { crore, grandTotalLines, isNum, marks, missingInputs, numCell, problems, rateName, snapFromVersion, snapshot, type CellValue, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
+import { crore, grandTotalLines, isNum, marks, missingInputs, numCell, partLines, problems, rateName, snapFromVersion, snapshot, type CellValue, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
 import { authorship, colours, type Authored, type ChangeRow } from "@/lib/changes";
 import { ACCESS_HELP, ACCESS_NAME, type Access, type Kind } from "@/lib/roles";
 import { actionLabel, availableActions, canEditDraft, canEditRates, canSubmit, DEPTS, dn, EDITABLE, editDept, hasDraft, nextRev, revLabel, STATUS, SUBMIT_TO, type Action, type Dept, type Status } from "@/lib/workflow";
@@ -99,9 +99,12 @@ export function ProjectView({ data }: { data: ProjectData }) {
   const saved = useMemo(() => ({ ...m.defaults, ...p.inputs }) as Record<string, CellValue>, [m.defaults, p.inputs]);
   const [recent, setRecent] = useState<Recent>({});
   const [seenSaved, setSeenSaved] = useState(saved);
+  const [seenTemplate, setSeenTemplate] = useState(p.template);
   if (seenSaved !== saved) { setSeenSaved(saved); setRecent((r) => pruneRecent(r, saved)); }
+  if (seenTemplate !== p.template) { setSeenTemplate(p.template); setRecent({}); }
   const autosave = useAutosave<CellValue>(`/api/projects/${p.id}/draft`, editable, {
-    body: (sent) => ({ inputs: sent, source: source ?? undefined }),
+    scope: p.template,
+    body: (sent) => ({ inputs: sent, template: p.template, source: source ?? undefined }),
     onSaved: (sent) => {
       const now = Date.now();
       setRecent((r) => ({ ...r, ...Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, { v, at: now, by: meId }])) }));
@@ -222,7 +225,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
     if (pending.kind === "submit") {
       const to = SUBMIT_TO[editDept(p.status)]![0];
       if (!(await saveFirst())) return;
-      const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: {}, submit: true, note: comment });
+      const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: {}, template: p.template, submit: true, note: comment });
       if (out) { toast.success(rev === 0 ? `R0 submitted to ${dn(to)} and frozen as the Base Line.` : `R${rev} draft sent to ${dn(to)}.`); }
     } else {
       if (pending.a.needsComment && !comment.trim()) return void toast.error("Please add a comment first.");
@@ -240,7 +243,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
     setArmed(false);
     const to = SUBMIT_TO[editDept(p.status)]![0];
     if (!(await saveFirst())) return;
-    const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: {}, submit: true, note });
+    const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: {}, template: p.template, submit: true, note });
     if (out) { setNote(""); toast.success(rev === 0 ? `R0 submitted to ${dn(to)} and frozen as the Base Line.` : `R${rev} draft sent to ${dn(to)}.`); router.refresh(); }
   }
 
@@ -572,9 +575,14 @@ function Summary({ snap, r0, label, templateDate, live, incomplete }: { snap: Sn
   ];
   // Cost / acre: Total COC per acre + contingencies per acre = grand total per acre
   const perAcre = grandTotalLines(snap.master, true);
-  const tips: Record<string, React.ReactNode> = perAcre ? {
-    "Cost / acre": <><p className="mb-2 text-soft">Per acre (÷ {numCell(marks(snap.master).acre)} acres):</p><SumLines lines={perAcre.map(([k, v]) => [k, crore(v)])} /></>,
-  } : {};
+  // Infra (A) and Non-infra (B): the Master Budget sections each is made of (user, 2026-12-04)
+  const infra = partLines(snap.master, "infra"), nonInfra = partLines(snap.master, "noninfra");
+  const sections = (lines: [string, number][]) => <><p className="mb-2 text-soft">Master Budget sections:</p><SumLines lines={lines.map(([k, v]) => [k, cr(v)])} /></>;
+  const tips: Record<string, React.ReactNode> = {
+    ...(perAcre ? { "Cost / acre": <><p className="mb-2 text-soft">Per acre (÷ {numCell(marks(snap.master).acre)} acres):</p><SumLines lines={perAcre.map(([k, v]) => [k, crore(v)])} /></> } : {}),
+    ...(infra ? { Infra: sections(infra) } : {}),
+    ...(nonInfra ? { "Non-infra": sections(nonInfra) } : {}),
+  };
   return (
     <aside className="grid gap-4 rounded-xl border border-line bg-sheet p-5">
       <div>

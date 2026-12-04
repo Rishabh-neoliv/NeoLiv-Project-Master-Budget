@@ -19,6 +19,8 @@ const Body = z.object({
   note: z.string().max(2000).optional(),
   /** where applied values came from, e.g. "MOM - Sonipat.xlsx (AI)", for the history */
   source: z.string().max(300).optional(),
+  /** the master template the page was showing: its cells are that template's (a page on an older one is refused) */
+  template: z.string().max(40).optional(),
 });
 
 export async function PUT(req: Request, ctx: RouteContext<"/api/projects/[id]/draft">) {
@@ -36,6 +38,8 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/projects/[id]/dr
         : holder ? `The project is ${label.toLowerCase()}: ${dn(holder)} has to start their work before it can be submitted.` : "This draft can't be submitted now.");
     }
 
+    // a page still showing an older template sends that template's cells, which may now be other boxes (2026-12-04)
+    if (body.template && body.template !== p.template) throw new HttpError(412, "The draft was moved to a new master template. Reload the page, then make your change again.");
     const m = await loadModel(p.template);
     // only the template's own input cells are accepted, everything else keeps the saved value
     const allowed = new Set(m.sections.flatMap((s) => s.fields.filter((f) => f.kind !== "calc").map((f) => f.cell)));
