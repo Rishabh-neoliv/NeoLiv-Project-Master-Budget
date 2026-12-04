@@ -192,7 +192,9 @@ export function problems(snap: Snapshot) {
     if (k !== "item") continue;
     const [, item, uom, qty, rate, total] = r.c;
     if (isErrV(total)) errors.push({ section, item, code: total.e });
-    else if (isNum(qty) && qty > 0 && !(isNum(rate) && rate > 0)) gaps.push({ section, item, qty, uom });
+    // "no rate" = the rate cell is blank (no rate for this location). A rate of 0 is the workbook's own value (OWC on
+    // PHE: 0, total ₹0 in Excel too), so it isn't flagged (user, 2026-12-04).
+    else if (isNum(qty) && qty > 0 && !isNum(rate)) gaps.push({ section, item, qty, uom });
   }
   return { gaps, errors };
 }

@@ -92,6 +92,12 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-04
 
+- **"Quantity but no rate" warning ignores a rate of 0** (user: OWC is 0 in Excel). The project page flagged lines with a
+  quantity and a rate that wasn't above 0; OWC (Master Budget row 74, from PHE) has 2,059 KG/Day at an NCR rate of 0,
+  total ₹0, as in the workbook. The warning (`problems()` in lib/budget.ts, used only on the project page) now flags
+  only a blank rate (no rate for that location). Calculations unchanged. Checked on Sonipat New 2: no warning, no
+  console errors; types and lint pass.
+
 - **Show password** (user): the sign-in page and the set-password page (where sign-up and "Forgot password?" links
   land) have an eye button in each password box that shows or hides what was typed (`components/password-input.tsx`).
   It starts hidden; nothing sent or saved changes. Checked: sign-in page renders the button; on set-password each
