@@ -16,6 +16,8 @@ export interface ProjectRow {
   inputs: Record<string, unknown>; rates: Record<string, unknown>; rates_template: string | null;
   last_rev: number | null; revision_reason: string; grand_total: number | null; base_total: number | null;
   location: string | null; acre: number | null; created_by: string | null; created_at: string; kind: Kind;
+  /** changes with every save: the autosaves' guard against two saves crossing (draft and rates routes) */
+  updated_at: string;
 }
 export interface VersionRow {
   project_id: string; rev: number; inputs: Record<string, unknown>; rates: Record<string, unknown>;

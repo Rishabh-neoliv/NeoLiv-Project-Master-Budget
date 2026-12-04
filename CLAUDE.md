@@ -46,6 +46,7 @@ npx jiti scripts/check-template-v2.mts "<v2 master .xlsx>"  # a version-2 workbo
 node --env-file=.env.local scripts/check-db.mjs       # tables and buckets exist
 node --env-file=.env.local scripts/check-access.mjs   # RLS (Live/Test, roles, regions) + sign-ups off: 26 checks must pass (makes and removes its own test accounts)
 node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev running: uploads, downloads, deletes in all three stores: 16 checks (own test accounts and Demo project)
+npx jiti scripts/check-live.mts                       # with npm run dev running: live channels, presence, typing, save announcements, parallel autosaves, history merge: 19 checks (own test accounts)
 node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions, non-master admins on templates: 41 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
@@ -113,6 +114,17 @@ node --env-file=.env.local scripts/test-email.mjs
 - Changes need a place on the team or `actsForAll` (`requireMember`): anyone on the team, any department, can edit the open draft,
   rates and files at any stage (`canEditDraft`); Submit and workflow steps stay with whose turn it is (`canSubmit`,
   `ACTIONS`). User's decision, 2026-11-13. The screen sends only changed fields, so parallel edits don't clash.
+- **Live editing, like a shared Google doc** (user, 2026-12-04: autosave, lock a box while someone is in it, everything
+  live). Project Inputs and Rates save by themselves ~1 s after typing stops (`components/use-autosave.ts`; no Save
+  button); the draft and rates routes lay the changed fields over the latest saved copy, guarded by `updated_at` +
+  status + template, and redo it if someone saved in between. Quick saves by one person are one history line
+  (`lib/server/history.ts`, 10 minutes). Private Realtime channels (migration 0010, RLS on `realtime.messages` with
+  `can_see_project`): `project:<id>` (presence: who's here and which box, `data-cell` on every input; first one in holds
+  the box, others read-only until they leave or 2 min idle; broadcast of typed values) and `app` ("something changed",
+  no ids). Database triggers (`announce_change`) announce every change on 8 tables; `components/live-refresh.tsx` (both
+  layouts) and the project page refresh through `refreshSoon()` (lib/live.ts: at most every 2.5 s, not while hidden).
+  Open channels only with `openChannel()` (Supabase hands back a closing channel otherwise). Every save must keep
+  recording its field changes (who changed what).
 - **Master templates** (Admin panel): master admins upload a new master .xlsx; the model is built in the app
   (`lib/template-import.ts`, matches the old exporter on all 16 legacy templates) and refused unless every formula
   recalculates exactly like Excel and the input sheets' labels are unchanged. The input form (sections, options)
@@ -178,12 +190,14 @@ lib/server/audit.ts            writes the read-only role activity log
 lib/server/master.ts           master admin lock: password re-check, 15-minute unlock cookie, requireMaster
 lib/rate-analysis.ts           the Rate analysis tab's calculation (pairs lines by row on the same layout)
 lib/budget.ts, lib/workflow.ts shared logic (browser and server)
+lib/live.ts, components/use-project-live.ts, use-autosave.ts, live-refresh.tsx  live editing (see Access model)
+lib/server/history.ts          one history line for a person's quick autosaves
 lib/template-import.ts         reads a master .xlsx into a model (Admin panel → Master templates); lib/server/templates.ts checks it
 lib/template-forms.ts          the version-2 input form (Project Inputs), its expected labels and rate tables
 lib/sheet-links.ts             from the template's formulas: what each input feeds (form descriptions), Consideration per rate line
 lib/server/                    data access, freeze, workbook, extract (Excel exact read + Claude), email
 lib/engine/                    original engine (see hard rules)
-supabase/migrations/           0001–0009 run (0009, master admin: 2026-12-03)
+supabase/migrations/           0001–0010 run (0010, live updates: 2026-12-04)
 scripts/                       setup, checks, test helpers
 docs/                          email guides, WORKLOG.md
 ```

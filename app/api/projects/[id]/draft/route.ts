@@ -1,10 +1,15 @@
 // PUT /api/projects/:id/draft  { inputs, submit?, note? }
 // Saves the working draft, or submits it to the next department. R0 freezes on Base Line's submit.
+// The screen saves by itself about a second after you stop typing (user, 2026-12-04), sending only the fields you
+// changed; they are laid over the copy saved at that moment, and if someone else saved in between the save is
+// redone on top of theirs, so people editing at once never undo each other. Quick saves by one person are one line
+// in the history (lib/server/history.ts).
 import { z } from "zod";
 import { cleanInputs, missingInputs, snapshot } from "@/lib/budget";
 import { errorResponse, HttpError, readJson, loadModel, requireMember } from "@/lib/server/data";
 import { notify } from "@/lib/server/email";
 import { freezeVersion } from "@/lib/server/freeze";
+import { recordEdit } from "@/lib/server/history";
 import { canEditDraft, canSubmit, dn, EDITABLE, editDept, nextRev, STATUS, SUBMIT_TO } from "@/lib/workflow";
 
 const Body = z.object({
@@ -53,10 +58,35 @@ export async function PUT(req: Request, ctx: RouteContext<"/api/projects/[id]/dr
     const details = changes.length || body.source ? { changes, source: body.source ?? null } : null;
 
     if (!body.submit) {
-      const { error } = await db.from("projects").update(common).eq("id", p.id).eq("status", p.status);
-      if (error) throw new HttpError(400, error.message);
-      await db.from("activity").insert({ project_id: p.id, by: me.id, dept: deptLabel, action: `Saved R${rev} draft${changes.length ? `: ${changes.length} field(s) changed` : ""}${body.source ? ` from ${body.source}` : ""}`, rev, details });
-      return Response.json({ ok: true, grandTotal: snap.grandTotal });
+      // laid over the copy saved right now: the update only goes through if nobody saved since it was read (same
+      // updated_at, status and template); otherwise read again and redo it on top of theirs
+      let cur = p, total = snap.grandTotal, done = changes;
+      for (let attempt = 0; ; attempt++) {
+        if (attempt) {
+          const { data: fresh } = await db.from("projects").select("*").eq("id", p.id).single();
+          if (!fresh) throw new HttpError(404, "Project not found.");
+          cur = { ...p, ...fresh };
+          if (!canEditDraft(cur.status, myDepts)) throw new HttpError(409, "The draft was frozen a moment ago, so this change wasn't saved. Reload to see it.");
+          if (cur.template !== p.template) throw new HttpError(409, "The draft was moved to a new master template a moment ago. Reload, then make the change again.");
+        }
+        const was = { ...m.defaults, ...cur.inputs } as Record<string, unknown>;
+        const next = cleanInputs({ ...was, ...Object.fromEntries(Object.entries(body.inputs).filter(([k]) => allowed.has(k))) } as typeof inputs);
+        const s2 = snapshot(m, next, cur.rates || {});
+        const at = new Date().toISOString();
+        const { data: hit, error } = await db.from("projects")
+          .update({ ...common, inputs: next, rates: cur.rates || {}, grand_total: s2.grandTotal, location: next.C8 as string, acre: next.C9 as number, updated_at: at, saved_at: at })
+          .eq("id", p.id).eq("status", cur.status).eq("template", cur.template).eq("updated_at", cur.updated_at).select("id");
+        if (error) throw new HttpError(400, error.message);
+        if (hit?.length) {
+          total = s2.grandTotal;
+          done = Object.entries(next).filter(([k, v]) => String(was[k] ?? "") !== String(v ?? "")).map(([cell, to]) => ({ cell, label: labels.get(cell) ?? cell, from: was[cell] ?? null, to }));
+          break;
+        }
+        if (attempt >= 4) throw new HttpError(409, "Others are saving this draft right now. Your change wasn't saved; it will be tried again.");
+      }
+      await recordEdit(db, { projectId: p.id, by: me.id, dept: deptLabel, rev, kind: "draft", changes: done, source: body.source ?? null,
+        action: (c) => `Saved R${rev} draft${c.length ? `: ${c.length} field(s) changed` : ""}${body.source ? ` from ${body.source}` : ""}` });
+      return Response.json({ ok: true, grandTotal: total });
     }
 
     const [to, status, notifyKey] = SUBMIT_TO[dept]!;

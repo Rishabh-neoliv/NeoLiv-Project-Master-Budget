@@ -51,7 +51,8 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
     versions: versions ?? [],
     activity: history,
     changes: fieldChanges,
-    names: Object.fromEntries((ppl ?? []).map((p) => [p.id, p.name])),
+    // and your own name, shown to the others who have the project open (live presence)
+    names: { ...Object.fromEntries((ppl ?? []).map((p) => [p.id, p.name])), [uid]: me?.name || me?.email || "Someone" },
     model: { ...(tpl.model as Model), stamp: tpl.stamp },
     templateDate: tpl.modified || tpl.stamp,
     meId: uid,

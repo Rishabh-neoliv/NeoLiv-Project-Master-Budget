@@ -127,6 +127,7 @@ supabase/migrations/0003_all_members_view.sql every member can view every projec
 supabase/migrations/0004_outbox_cc.sql     Cc in the email outbox
 supabase/migrations/0005_profile_department.sql department on My profile
 supabase/migrations/0006_roles_test_live.sql Live/Test projects, sub-admin, who sees which project
+supabase/migrations/0010_live_updates.sql live channels: who may join, the database announces every change
 docs/                                      email guides, WORKLOG.md (what's built and open)
 scripts/setup.mjs                          load templates, create dummy users, import old test projects
 scripts/check-engine.mjs                   recalculates the old app's frozen versions and compares
@@ -164,6 +165,9 @@ Push to the private GitHub repo, import it in Vercel, and add the same environme
 - `node --env-file=.env.local scripts/check-access.mjs`: who sees which Live and Test project (team, other
   members, sub-admin, admin, signed out); nothing is writable from the browser; nobody can make themselves admin or
   sub-admin; sign-ups are off. Makes throwaway accounts (Rishabh's address with a +tag) and deletes them.
+- `npx jiti scripts/check-live.mts` (with `npm run dev` running): live editing: who may join a project's live channel and
+  the app channel, presence and live typing reach the others, saves are announced, two people autosaving at once lose
+  nothing, quick saves are one history line. 19 checks; makes and deletes its own throwaway accounts and Demo project.
 - `node --env-file=.env.local scripts/delete-user.mjs <email>`: deletes a test account completely.
 - `node --env-file=.env.local scripts/make-admin.mjs <email> [--only]`: makes an existing person the admin
   (`--only` removes admin from everyone else).
@@ -172,7 +176,7 @@ Push to the private GitHub repo, import it in Vercel, and add the same environme
 
 | Tab | What it does |
 |---|---|
-| Project Inputs | The inputs, with step guidance for whoever's turn it is, a summary and Save / Submit beside them (version 2: also the master workbook's notes) |
+| Project Inputs | The inputs, with step guidance for whoever's turn it is, a summary and Submit beside them (version 2: also the master workbook's notes). Saves by itself as you type; others see your typing live, and a box someone is in is read-only for the rest |
 | Master Budget | The budget lines with Delta vs R0; download the draft (as saved) or a frozen revision as Excel |
 | Rates | Project rates against the master rates. Anyone on the team can change them while a draft is open |
 | Rate analysis | Compare any two of: master template, R0..Rn, the draft. Splits each change into quantity and rate parts |

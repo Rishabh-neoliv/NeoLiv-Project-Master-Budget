@@ -1,13 +1,15 @@
 "use client";
 // The Rates tab: the master Excel's rate for every item at this project's location, and the project's own
 // rates where they differ, with the workbook's Consideration for each line (Water Supply, Electrical, OSBL). Anyone on
-// the project's team changes them while a draft is open.
-import { useMemo, useState } from "react";
-import { useArmed } from "@/components/use-armed";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+// the project's team changes them while a draft is open. Like the Project Inputs tab (user, 2026-12-04) they save by
+// themselves about a second after you stop typing, others see what you type as you type it, and a rate box someone
+// else is in is read-only for you, outlined in their colour.
+import { useEffect, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { SaveState } from "@/components/save-state";
+import { useAutosave } from "@/components/use-autosave";
+import type { Live } from "@/components/use-project-live";
+import { refreshSoon } from "@/lib/live";
 import { NumInput } from "@/components/num-input";
 import { crore, inr, isNum, masterRate, rateCellFor, rateIndex, snapshot, type CellValue, type Model } from "@/lib/budget";
 import { tint, type Authored } from "@/lib/changes";
@@ -27,20 +29,59 @@ interface Props {
   who: string;            // who can change them, for people who can't
   /** who last changed each rate in this revision, in their colour (lib/changes.ts) */
   authors?: Map<string, Authored>;
+  live?: Live;
+  /** rate boxes someone else is in: read-only here */
+  locks?: Map<string, { name: string; colour: string }>;
 }
 
-export function RatesTab({ projectId, model: m, inputs, saved, editable, label, who, authors }: Props) {
-  const router = useRouter();
-  const [rates, setRates] = useState<Record<string, number>>({ ...saved });
+type Rate = number | null;
+type Recent = Record<string, { v: Rate; at: number }>;
+// a rate change: a number, or null for "back to the master rate"
+const put = (o: Record<string, number>, ref: string, v: Rate) => { if (v === null) delete o[ref]; else o[ref] = v; };
+
+export function RatesTab({ projectId, model: m, inputs, saved, editable, label, who, authors, live, locks }: Props) {
   const [q, setQ] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [armed, setArmed] = useArmed(false);
-  // a fresh copy from the server replaces local edits only when there are none
+  // the saved rates; rates just saved or being typed by someone else, on top until the saved copy has them; your own
+  // changes not saved yet, on top of all
+  const [recent, setRecent] = useState<Recent>({});
   const [seen, setSeen] = useState(saved);
-  const key = (o: Record<string, number>) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
-  const dirty = key(rates) !== key(saved);
-  if (seen !== saved) { setSeen(saved); if (!dirty) setRates({ ...saved }); }
+  if (seen !== saved) {
+    setSeen(saved);
+    setRecent((r) => {
+      const keep = Object.entries(r).filter(([ref, x]) => (x.v === null ? ref in saved : saved[ref] !== x.v));
+      return keep.length === Object.keys(r).length ? r : Object.fromEntries(keep);
+    });
+  }
+  const autosave = useAutosave<Rate>(`/api/projects/${projectId}/rates`, editable, {
+    body: (sent) => ({ set: sent }),
+    onSaved: (sent) => { const now = Date.now(); setRecent((r) => ({ ...r, ...Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, { v, at: now }])) })); refreshSoon(); },
+  });
+  const rates = useMemo(() => {
+    const out = { ...saved };
+    for (const [ref, x] of Object.entries(recent)) put(out, ref, x.v);
+    for (const [ref, v] of Object.entries(autosave.mine)) put(out, ref, v);
+    return out;
+  }, [saved, recent, autosave.mine]);
+  const dirty = Object.keys(autosave.mine).length > 0;
+  // what others type shows straight away; never saved, it stops showing after 20 s
+  const listen = live?.listen;
+  useEffect(() => listen?.("rates", (values) => {
+    const now = Date.now();
+    setRecent((r) => ({ ...r, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { v: typeof v === "number" ? v : null, at: now }])) }));
+  }), [listen]);
+  useEffect(() => {
+    const t = setInterval(() => setRecent((r) => {
+      const now = Date.now(), keep = Object.entries(r).filter(([, x]) => now - x.at < 30_000);
+      return keep.length === Object.keys(r).length ? r : Object.fromEntries(keep);
+    }), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const change = (ref: string, v: Rate) => {
+    autosave.change({ [ref]: v });
+    live?.send("rates", { [ref]: v });
+    live?.touch();
+  };
 
   const loc = inputs.C8;
   const bySheet = useMemo(() => {
@@ -56,17 +97,6 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
   const delta = isNum(liveTotal) && isNum(savedTotal) ? liveTotal - savedTotal : null;
   const fmt = (x: number | null | undefined) => (isNum(x) ? inr(x, Number.isInteger(x) ? 0 : 2) : "–");
   const ql = q.trim().toLowerCase();
-
-  async function save() {
-    if (!armed) return setArmed(true);
-    setArmed(false); setBusy(true);
-    const res = await fetch(`/api/projects/${projectId}/rates`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rates }) });
-    const out = await res.json();
-    setBusy(false);
-    if (!res.ok) return void toast.error(out.error);
-    toast.success(out.unchanged ? "No changes to save." : `Rates saved. The ${label} now totals ${crore(out.grandTotal)}.`);
-    router.refresh();
-  }
 
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -101,7 +131,7 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
                   <thead className="bg-well text-left text-xs uppercase tracking-wide text-soft"><tr><th className="px-3 py-2">Item</th>{notes && <th className="px-3 py-2">Consideration</th>}<th className="px-3 py-2">UOM</th><th className="px-3 py-2 text-right">Master rate (₹)</th><th className="px-3 py-2 text-right">Project rate (₹)</th><th className="w-16" /></tr></thead>
                   <tbody>
                     {shown.map((r) => {
-                      const master = masterRate(m, r.ref), mine = rates[r.ref], changed = r.ref in rates, a = authors?.get(r.ref);
+                      const master = masterRate(m, r.ref), mine = rates[r.ref], changed = r.ref in rates, a = authors?.get(r.ref), lock = locks?.get(r.ref);
                       const money = (v: CellValue) => (isNum(v) ? fmt(v) : "master");
                       return (
                         <tr key={r.ref} style={a ? tint(a.by.colour) : undefined} className={`border-t border-line ${changed && !a ? "bg-amber-soft/50" : ""}`}
@@ -113,15 +143,20 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
                           <td className="px-3 py-2 text-right">{fmt(master)}</td>
                           <td className="w-40 px-3 py-1.5 text-right">
                             {editable ? (
-                              <NumInput aria-label={`Project rate for ${r.item}`} placeholder={isNum(master) ? "Use master" : "no rate"} title={isNum(master) ? `Empty: the master rate (${fmt(master)}) is used` : undefined}
+                              <>
+                              <NumInput data-cell={r.ref} disabled={!!lock} aria-label={`Project rate for ${r.item}`} placeholder={isNum(master) ? "Use master" : "no rate"}
+                                title={lock ? `${lock.name} is changing this` : isNum(master) ? `Empty: the master rate (${fmt(master)}) is used` : undefined}
+                                style={lock ? { outline: `2px solid ${lock.colour}`, outlineOffset: 1 } : undefined}
                                 className={`h-9 w-full rounded-md border bg-sheet px-2.5 text-right placeholder:italic ${changed ? "border-amber font-semibold" : "border-input"}`} value={changed ? String(mine) : ""}
                                 onValue={(text) => {
                                   const raw = text.trim(), n = Number(raw);
-                                  setRates((cur) => { const next = { ...cur }; if (raw === "" || !Number.isFinite(n) || (isNum(master) && Math.abs(n - master) < 1e-9)) delete next[r.ref]; else next[r.ref] = n; return next; });
+                                  change(r.ref, raw === "" || !Number.isFinite(n) || (isNum(master) && Math.abs(n - master) < 1e-9) ? null : n);
                                 }} />
+                              {lock && <small className="mt-0.5 flex items-center justify-end gap-1 text-xs font-medium" style={{ color: lock.colour }}><span aria-hidden className="size-2 animate-pulse rounded-full" style={{ background: lock.colour }} />{lock.name} is changing this</small>}
+                              </>
                             ) : <b>{changed ? fmt(mine) : ""}</b>}
                           </td>
-                          <td className="px-2 text-right">{editable && changed && <button className="text-sm text-brand hover:underline" onClick={() => setRates((cur) => { const n = { ...cur }; delete n[r.ref]; return n; })}>Reset</button>}</td>
+                          <td className="px-2 text-right">{editable && changed && !lock && <button className="text-sm text-brand hover:underline" onClick={() => change(r.ref, null)}>Reset</button>}</td>
                         </tr>
                       );
                     })}
@@ -136,7 +171,7 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
         <section className="grid gap-3 rounded-xl border border-line bg-sheet p-5">
           <div className="text-xs font-semibold uppercase tracking-wider text-soft">Grand total – COC · {label}</div>
           <div className="text-3xl font-semibold">{crore(liveTotal)}</div>
-          {dirty && delta !== null && <div className={`text-sm font-medium ${delta > 0 ? "text-bad" : "text-good"}`}>{crore(delta, true)} against the saved rates</div>}
+          {dirty && delta !== null && Math.abs(delta) >= 0.5 && <div className={`text-sm font-medium ${delta > 0 ? "text-bad" : "text-good"}`}>{crore(delta, true)} against the saved rates</div>}
           <dl className="grid gap-1 border-t border-line pt-3 text-sm">
             <div className="flex justify-between"><dt className="text-soft">Project rates set</dt><dd className="font-medium">{Object.keys(rates).length}</dd></div>
             <div className="flex justify-between"><dt className="text-soft">Location</dt><dd className="font-medium">{String(loc)}</dd></div>
@@ -144,9 +179,8 @@ export function RatesTab({ projectId, model: m, inputs, saved, editable, label, 
         </section>
         {editable && (
           <section className="grid gap-3 rounded-xl border border-line bg-sheet p-5">
-            <Button data-armable disabled={!dirty || busy} onClick={save}>{busy ? "Saving…" : armed ? "Confirm: save rates" : dirty ? "Save rates" : "Rates saved"}</Button>
-            {dirty && <Button variant="ghost" onClick={() => setRates({ ...saved })}>Undo changes</Button>}
-            <p className="text-sm text-soft">Saving updates the {label} and lists each change in Activity. It is frozen when Management approves it.</p>
+            <SaveState state={autosave.state} error={autosave.error} />
+            <p className="text-sm text-soft">Rates save by themselves into the {label}, and each change is listed in Activity. It is frozen when Management approves it.</p>
           </section>
         )}
       </aside>

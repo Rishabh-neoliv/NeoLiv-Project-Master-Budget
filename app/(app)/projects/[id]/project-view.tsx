@@ -1,6 +1,10 @@
 "use client";
 
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { SaveState } from "@/components/save-state";
+import { useAutosave } from "@/components/use-autosave";
+import { useProjectLive, type Here, type Live } from "@/components/use-project-live";
+import { colourFor, refreshSoon } from "@/lib/live";
 import { useArmed } from "@/components/use-armed";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,9 +23,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InfoTip, SumLines } from "@/components/info-tip";
 import { TopTools } from "@/components/top-tools";
-import { crore, grandTotalLines, isNum, marks, missingInputs, numCell, problems, snapFromVersion, snapshot, type CellValue, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
+import { crore, grandTotalLines, isNum, marks, missingInputs, numCell, problems, rateName, snapFromVersion, snapshot, type CellValue, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
 import { authorship, colours, type Authored, type ChangeRow } from "@/lib/changes";
-import { createClient } from "@/lib/supabase/client";
 import { ACCESS_HELP, ACCESS_NAME, type Access, type Kind } from "@/lib/roles";
 import { actionLabel, availableActions, canEditDraft, canEditRates, canSubmit, DEPTS, dn, EDITABLE, editDept, hasDraft, nextRev, revLabel, STATUS, SUBMIT_TO, type Action, type Dept, type Status } from "@/lib/workflow";
 import { fmtDateTime } from "@/lib/dates";
@@ -55,6 +58,15 @@ export interface ProjectData {
 const fmtDate = fmtDateTime;
 const cr = (rupees: unknown) => (isNum(rupees) ? crore(rupees / 1e7) : "–");
 type Tab = "assumptions" | "budget" | "rates" | "analysis" | "files" | "revisions" | "team" | "activity";
+type Recent = Record<string, { v: CellValue; at: number; by: string }>;
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// a value just saved, or being typed by someone else, stops being shown on top once the saved copy has it
+function pruneRecent(r: Recent, saved: Record<string, CellValue>) {
+  const keep = Object.entries(r).filter(([k, x]) => !same(saved[k], x.v));
+  return keep.length === Object.keys(r).length ? r : Object.fromEntries(keep);
+}
+/** the box an element belongs to (data-cell on the inputs), for live presence */
+const cellOf = (el: EventTarget | null) => (el instanceof Element ? el.closest("[data-cell]")?.getAttribute("data-cell") ?? null : null);
 
 export function ProjectView({ data }: { data: ProjectData }) {
   const { project: p, team, versions, activity, names, model: m, meId } = data;
@@ -75,11 +87,53 @@ export function ProjectView({ data }: { data: ProjectData }) {
   const rev = nextRev(p.last_rev);
   const draftOpen = hasDraft(p.status);
 
-  const [tab, setTab] = useState<Tab>("assumptions");
-  const [draft, setDraft] = useState<Record<string, CellValue>>(() => ({ ...m.defaults, ...p.inputs }));
-  const [dirty, setDirty] = useState(false);
+  const [tab, setTabState] = useState<Tab>("assumptions");
+  // live: who else has the project open, which box they're in, what they type (components/use-project-live.ts)
+  const live = useProjectLive(p.id, { id: meId, name: names[meId] || "Someone" }, "assumptions");
+  const setTab = (t: Tab) => { setTabState(t); live.setTab(t); };
   // where values applied from a file came from, recorded in the history when the draft is saved
   const [source, setSource] = useState<string | null>(null);
+  // the saved draft; values you just saved or someone else is typing, on top until the saved copy has them; and your
+  // own changes not saved yet, on top of all. The draft saves by itself about a second after you stop typing
+  // (user, 2026-12-04), sending only the fields you changed.
+  const saved = useMemo(() => ({ ...m.defaults, ...p.inputs }) as Record<string, CellValue>, [m.defaults, p.inputs]);
+  const [recent, setRecent] = useState<Recent>({});
+  const [seenSaved, setSeenSaved] = useState(saved);
+  if (seenSaved !== saved) { setSeenSaved(saved); setRecent((r) => pruneRecent(r, saved)); }
+  const autosave = useAutosave<CellValue>(`/api/projects/${p.id}/draft`, editable, {
+    body: (sent) => ({ inputs: sent, source: source ?? undefined }),
+    onSaved: (sent) => {
+      const now = Date.now();
+      setRecent((r) => ({ ...r, ...Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, { v, at: now, by: meId }])) }));
+      setSource(null);
+      refreshSoon();
+    },
+  });
+  const unsaved = autosave.mine;
+  const draft = useMemo(() => ({ ...saved, ...Object.fromEntries(Object.entries(recent).map(([k, x]) => [k, x.v])), ...unsaved }), [saved, recent, unsaved]);
+  // changes not saved yet (or on their way)
+  const dirty = Object.keys(unsaved).length > 0 || autosave.state === "saving";
+  // what others type shows straight away; a value that was never saved stops showing after 20 s (yours after 60 s)
+  const { listen } = live;
+  useEffect(() => listen("inputs", (values, by) => {
+    const now = Date.now();
+    setRecent((r) => ({ ...r, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { v: v as CellValue, at: now, by }])) }));
+  }), [listen]);
+  useEffect(() => {
+    const t = setInterval(() => setRecent((r) => {
+      const now = Date.now(), keep = Object.entries(r).filter(([, x]) => now - x.at < (x.by === meId ? 60_000 : 20_000));
+      return keep.length === Object.keys(r).length ? r : Object.fromEntries(keep);
+    }), 5000);
+    return () => clearInterval(t);
+  }, [meId]);
+  // a change on the Project Inputs tab (or values applied from a file): kept for the autosave, and sent to the others
+  const edit = (next: Record<string, CellValue>) => {
+    const diff = Object.fromEntries(Object.keys({ ...draft, ...next }).filter((k) => !same(draft[k], next[k])).map((k) => [k, next[k] ?? null]));
+    if (!Object.keys(diff).length) return;
+    autosave.change(diff);
+    live.send("inputs", diff);
+    live.touch();
+  };
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ kind: "submit" } | { kind: "action"; a: Action } | null>(null);
   const [comment, setComment] = useState("");
@@ -89,20 +143,6 @@ export function ProjectView({ data }: { data: ProjectData }) {
   // Rate analysis / compare: which two to compare ("master", "0".."n", "draft")
   const [cmp, setCmp] = useState<{ base: string; cur: string }>({ base: "", cur: "" });
 
-  // a fresh copy from the server (someone else saved or moved the project) replaces the draft unless you have unsaved edits
-  const [seen, setSeen] = useState(p.inputs);
-  // the saved values this person's edits started from: only the fields they changed since are sent, so two
-  // people editing the same draft at once don't undo each other's changes
-  const [editBase, setEditBase] = useState(p.inputs);
-  if (seen !== p.inputs) {
-    setSeen(p.inputs);
-    if (!dirty) { setDraft({ ...m.defaults, ...p.inputs }); setEditBase(p.inputs); }
-  }
-  const changedInputs = () => {
-    const base = { ...m.defaults, ...editBase } as Record<string, CellValue>;
-    const keys = new Set([...Object.keys(base), ...Object.keys(draft)]);
-    return Object.fromEntries([...keys].filter((k) => JSON.stringify(base[k] ?? null) !== JSON.stringify(draft[k] ?? null)).map((k) => [k, draft[k] ?? null]));
-  };
   // follow the draft opening and closing, for everyone with the page open: approval freezes it (show the frozen
   // revision); "Create new version" opens a new one (show the new draft, editable, not the frozen one before it)
   const [wasOpen, setWasOpen] = useState(draftOpen);
@@ -111,18 +151,6 @@ export function ProjectView({ data }: { data: ProjectData }) {
     setView(draftOpen ? "draft" : p.last_rev ?? 0);
   }
   if (view === "draft" && !draftOpen) setView(p.last_rev ?? 0);
-
-  // live updates: anyone's change to this project reloads the page data
-  useEffect(() => {
-    const supabase = createClient();
-    const ch = supabase.channel(`project-${p.id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "projects", filter: `id=eq.${p.id}` }, () => router.refresh())
-      .on("postgres_changes", { event: "*", schema: "public", table: "versions", filter: `project_id=eq.${p.id}` }, () => router.refresh())
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "activity", filter: `project_id=eq.${p.id}` }, () => router.refresh())
-      .on("postgres_changes", { event: "*", schema: "public", table: "files", filter: `project_id=eq.${p.id}` }, () => router.refresh())
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
-  }, [p.id, router]);
 
   const deferred = useDeferredValue(draft);
   const liveSnap = useMemo(() => snapshot(m, deferred, p.rates || {}), [m, deferred, p.rates]);
@@ -142,25 +170,28 @@ export function ProjectView({ data }: { data: ProjectData }) {
   const canChangeTeam = myDepts.includes("BD") || mine.some((t) => t.access === "manage");
 
   // who changed what in the revision on screen, each person in their own colour (lib/changes.ts)
-  const people = useMemo(() => colours([...new Set(team.map((t) => t.user_id))], data.changes.map((c) => c.by).filter((x): x is string => !!x).concat(meId), names), [team, data.changes, names, meId]);
+  // (people who only have the page open come last, so everyone else keeps their colour)
+  const hereIds = live.here.map((h) => h.id).join(",");
+  const people = useMemo(() => colours([...new Set(team.map((t) => t.user_id))], data.changes.map((c) => c.by).filter((x): x is string => !!x).concat(meId, hereIds ? hereIds.split(",") : []), names), [team, data.changes, names, meId, hereIds]);
+  const colourOf = (id: string) => people.get(id)?.colour ?? colourFor(id);
   const winAfter = useMemo(() => [...versions].sort((a, b) => a.rev - b.rev).filter((v) => v.rev < shownRev).at(-1)?.frozen_at ?? null, [versions, shownRev]);
-  const saved = useMemo(() => ({ ...m.defaults, ...p.inputs }) as Record<string, CellValue>, [m.defaults, p.inputs]);
   const [focus, setFocus] = useState<string | null>(null);
   const authors = useMemo(() => {
     // R0 is Base Line's: who changed what isn't shown (lib/changes.ts afterBaseLine), not even unsaved edits
     if (shownRev === 0) return new Map<string, Authored>();
     const out = authorship(data.changes, shownRev, winAfter, shownVersion ? shownVersion.frozen_at : null, people);
-    // your own edits that aren't saved yet show in your colour straight away
-    if (!shownVersion && dirty) {
-      const me = people.get(meId)!;
-      for (const k of new Set([...Object.keys(saved), ...Object.keys(draft)])) {
-        if (JSON.stringify(saved[k] ?? null) === JSON.stringify(draft[k] ?? null)) continue;
+    // edits not saved yet show straight away: yours, and what others are typing, each in their colour
+    if (!shownVersion) {
+      for (const k of Object.keys(draft)) {
+        if (same(saved[k], draft[k])) continue;
+        const who = k in unsaved || !recent[k] ? meId : recent[k].by;
+        const by = people.get(who) ?? { id: who, name: names[who] || "Someone", colour: colourFor(who) };
         const was = out.get(k);
-        out.set(k, { by: me, at: "", from: was ? was.from : saved[k] ?? null, to: draft[k] ?? null, count: (was?.count ?? 0) + 1 });
+        out.set(k, { by, at: "", from: was ? was.from : saved[k] ?? null, to: draft[k] ?? null, count: (was?.count ?? 0) + 1 });
       }
     }
     return out;
-  }, [data.changes, shownRev, winAfter, shownVersion, people, dirty, draft, saved, meId]);
+  }, [data.changes, shownRev, winAfter, shownVersion, people, draft, saved, meId, unsaved, recent, names]);
   const shownAuthors = useMemo(() => (focus ? new Map([...authors].filter(([, a]) => a.by.id === focus)) : authors), [authors, focus]);
   const legendLabel = shownVersion ? `R${shownVersion.rev}` : `R${rev} draft`;
   const legend = (only?: (cell: string) => boolean) => {
@@ -180,19 +211,22 @@ export function ProjectView({ data }: { data: ProjectData }) {
       return out;
     } finally { setBusy(false); }
   }
-  async function save() {
-    const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: changedInputs(), source: source ?? undefined });
-    if (out) { setDirty(false); setSource(null); toast.success("Draft saved."); router.refresh(); }
+  // before a step: what you typed is saved first
+  async function saveFirst() {
+    if (await autosave.flush()) return true;
+    toast.error(`Your latest changes couldn't be saved yet${autosave.error ? ` (${autosave.error})` : ""}, so nothing else was done. Try again in a moment.`);
+    return false;
   }
   async function confirm() {
     if (!pending) return;
     if (pending.kind === "submit") {
       const to = SUBMIT_TO[editDept(p.status)]![0];
-      const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: changedInputs(), submit: true, note: comment, source: source ?? undefined });
-      if (out) { setDirty(false); toast.success(rev === 0 ? `R0 submitted to ${dn(to)} and frozen as the Base Line.` : `R${rev} draft sent to ${dn(to)}.`); }
+      if (!(await saveFirst())) return;
+      const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: {}, submit: true, note: comment });
+      if (out) { toast.success(rev === 0 ? `R0 submitted to ${dn(to)} and frozen as the Base Line.` : `R${rev} draft sent to ${dn(to)}.`); }
     } else {
       if (pending.a.needsComment && !comment.trim()) return void toast.error("Please add a comment first.");
-      if (dirty && !window.confirm("You have unsaved changes on the Project Inputs tab. Continue without saving them?")) return;
+      if (!(await saveFirst())) return;
       const out = await call(`/api/projects/${p.id}/action`, "POST", { key: pending.a.key, comment });
       if (out) toast.success(actionLabel(pending.a, p.last_rev) + " – done.");
     }
@@ -205,12 +239,14 @@ export function ProjectView({ data }: { data: ProjectData }) {
     if (!armed) return setArmed(true);
     setArmed(false);
     const to = SUBMIT_TO[editDept(p.status)]![0];
-    const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: changedInputs(), submit: true, note, source: source ?? undefined });
-    if (out) { setDirty(false); setNote(""); toast.success(rev === 0 ? `R0 submitted to ${dn(to)} and frozen as the Base Line.` : `R${rev} draft sent to ${dn(to)}.`); router.refresh(); }
+    if (!(await saveFirst())) return;
+    const out = await call(`/api/projects/${p.id}/draft`, "PUT", { inputs: {}, submit: true, note });
+    if (out) { setNote(""); toast.success(rev === 0 ? `R0 submitted to ${dn(to)} and frozen as the Base Line.` : `R${rev} draft sent to ${dn(to)}.`); router.refresh(); }
   }
 
   async function moveTemplate() {
     if (!window.confirm(`Move the R${rev} draft to the master template of ${data.currentTemplate?.date}? Values are carried across by field name.`)) return;
+    if (!(await saveFirst())) return;
     const out = await call(`/api/projects/${p.id}/template`, "POST", {});
     if (out) {
       toast.success(`Moved: ${out.moved} value(s) carried over${out.dropped.length ? `; not carried: ${out.dropped.join(", ")}` : ""}${out.ratesLost ? `; ${out.ratesLost} project rate(s) had no matching item` : ""}. Grand total now ${crore(out.grandTotal)}.`);
@@ -237,10 +273,20 @@ export function ProjectView({ data }: { data: ProjectData }) {
     if (out) { toast.success("Team saved."); setTeamEdit(null); router.refresh(); }
   }
 
+  // boxes someone else is in: read-only for you, outlined in their colour (live presence)
+  const lockView = useMemo(() => new Map([...live.locks].map(([f, h]) => [f, { name: h.name, colour: people.get(h.id)?.colour ?? colourFor(h.id) }])), [live.locks, people]);
+  const tracking = {
+    onFocusCapture: (e: React.FocusEvent) => live.focus(cellOf(e.target)),
+    onBlurCapture: (e: React.FocusEvent) => { if (!cellOf(e.relatedTarget)) live.focus(null); },
+    onInputCapture: () => live.touch(),
+  };
+  const labels = useMemo(() => new Map(m.sections.flatMap((x) => x.fields.map((f) => [f.cell, f.label] as const))), [m]);
+  const fieldName = (cell: string) => labels.get(cell) ?? (cell.includes("!") ? rateName(m, cell) : cell);
   const memberCount = new Set(team.map((t) => t.user_id)).size;
   const rateCount = Object.keys((shownVersion ? shownVersion.rates : p.rates) || {}).length;
   const tabs: [Tab, string][] = [["assumptions", "Project Inputs"], ["budget", "Master Budget"], ["rates", `Rates${rateCount ? ` (${rateCount} changed)` : ""}`], ["analysis", "Rate analysis"], ["files", `Files (${data.files.length})`], ["revisions", `Revisions (${versions.length})`], ["team", `Team (${memberCount})`], ["activity", "Activity"]];
   const submitTo = SUBMIT_TO[editDept(p.status)]?.[0];
+  const tabName = (t: string) => tabs.find(([k]) => k === t)?.[1].replace(/ \(.*\)$/, "") ?? "the project";
   const peopleIn = (d: string) => team.filter((t) => t.dept === d).map((t) => t.name || t.email);
 
   // who holds the draft now, in words, for the notice above the assumptions
@@ -292,6 +338,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
             <span>{p.location} rates · {numCell(p.acre)} acre</span>
             {p.created_by && <span className="flex items-center gap-1.5">· created by <Initials name={names[p.created_by] || "?"} /> <span className="text-ink">{names[p.created_by] || "a former member"}</span> on {fmtDate(p.created_at)}</span>}
           </p>
+          <HereNow live={live} colourOf={colourOf} what={(h) => (h.field ? `editing ${fieldName(h.field)}` : `on ${tabName(h.tab)}`)} />
         </div>
         {draftOpen && p.revision_reason && <div className="rounded-lg bg-amber-soft px-4 py-2.5 text-amber"><b>Revision R{rev}:</b> {p.revision_reason}</div>}
 
@@ -306,16 +353,13 @@ export function ProjectView({ data }: { data: ProjectData }) {
           </div>
         ) : (editable || actions.length > 0) && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-            {editable && <>
-              <Button variant="outline" disabled={busy || !dirty} onClick={save}>{dirty ? "Save draft" : "Saved"}</Button>
-              {submittable && <Button disabled={busy} onClick={() => setPending({ kind: "submit" })}>Submit R{rev} to {dn(submitTo!)}</Button>}
-            </>}
+            {editable && submittable && <Button disabled={busy} onClick={() => setPending({ kind: "submit" })}>Submit R{rev} to {dn(submitTo!)}</Button>}
             {actions.map((a) => (
               <Button key={a.key} variant={a.key === "return_bd" || a.key === "mgmt_return" ? "outline" : "default"} disabled={busy} onClick={() => setPending({ kind: "action", a })}>
                 {actionLabel(a, p.last_rev)}
               </Button>
             ))}
-            {dirty && <span className="text-sm text-amber">Unsaved changes</span>}
+            {editable && <SaveState state={autosave.state} error={autosave.error} />}
           </div>
         )}
       </section>
@@ -324,7 +368,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
       {draftOpen && data.currentTemplate && data.currentTemplate.stamp !== p.template && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-info/30 bg-info-soft px-4 py-3 text-info">
           <span className="flex-1">This draft is on the master template of <b>{data.templateDate}</b>. A newer master template ({data.currentTemplate.date}) is available.{editable ? " Moving carries every value across by field name; check them afterwards, especially the road table." : ""}</span>
-          {editable && <Button variant="outline" disabled={busy || dirty} title={dirty ? "Save the draft first" : undefined} onClick={moveTemplate}>Move to the new template</Button>}
+          {editable && <Button variant="outline" disabled={busy} onClick={moveTemplate}>Move to the new template</Button>}
         </div>
       )}
 
@@ -380,20 +424,22 @@ export function ProjectView({ data }: { data: ProjectData }) {
               </div>
             )}
             {legend((k) => inputCells.has(k))}
-            <AssumptionsForm model={m} draft={shownInputs} snap={snap} editable={editable && !shownVersion}
-              base={formBase} authors={shownAuthors} onChange={(d) => { setDraft(d); setDirty(true); }} />
+            <div {...tracking}>
+              <AssumptionsForm model={m} draft={shownInputs} snap={snap} editable={editable && !shownVersion}
+                base={formBase} authors={shownAuthors} locks={shownVersion ? undefined : lockView} onChange={edit} />
+            </div>
           </div>
           <div className="order-first grid items-start gap-4 md:grid-cols-2 2xl:order-none 2xl:sticky 2xl:top-4 2xl:grid-cols-1">
             <Summary snap={snap} r0={shownRev !== 0 ? r0?.grand_total ?? null : null} label={shownVersion ? `R${shownRev}` : `R${rev} draft`} templateDate={data.templateDate} live={editable && !shownVersion} incomplete={missing.length} />
             {editable && !shownVersion && (
               <section className="grid gap-3 rounded-xl border border-line bg-sheet p-5">
-                <Button variant="outline" disabled={busy || !dirty} onClick={save}>{dirty ? "Save draft" : "Draft saved"}</Button>
+                <SaveState state={autosave.state} error={autosave.error} />
                 {submittable ? <>
                   <label htmlFor="sideNote" className="text-sm font-medium">Note for {dn(submitTo!)} (optional)</label>
                   <Input id="sideNote" className="bg-sheet" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Layout v3 is in the Files tab" />
                   <Button data-armable disabled={busy} onClick={submitFromSide}>{armed ? `Confirm: submit R${rev}` : `Submit R${rev} to ${dn(submitTo!)}`}</Button>
                   <p className="text-sm text-soft">{rev === 0 ? "Submitting freezes these numbers as R0, the Base Line. It can't be changed afterwards." : `R${rev} stays a draft through Design and Operations; it is frozen when Management approves it.`}</p>
-                </> : <p className="text-sm text-soft">Your changes go into the R{rev} draft. {holder ? `${dn(holder)} ${holder === "Management" ? "approves it" : "submits it on"}.` : ""}</p>}
+                </> : <p className="text-sm text-soft">Your changes save by themselves into the R{rev} draft. {holder ? `${dn(holder)} ${holder === "Management" ? "approves it" : "submits it on"}.` : ""}</p>}
               </section>
             )}
           </div>
@@ -409,8 +455,8 @@ export function ProjectView({ data }: { data: ProjectData }) {
       {tab === "files" && data.filesReady && (
         <FilesTab projectId={p.id} files={data.files} names={names} meId={meId} canRemoveAny={myDepts.includes("BD")} canUpload={!viewOnly} model={m} current={draft} canApply={editable}
           onApply={(vals, from) => {
-            setDraft((d) => ({ ...d, ...vals })); setDirty(true); setSource(from); setView("draft"); setTab("assumptions");
-            toast.success(`${Object.keys(vals).length} value(s) applied from ${from}. Check them (they're highlighted against R0), then Save draft.`);
+            setSource(from); edit({ ...draft, ...vals }); setView("draft"); setTab("assumptions");
+            toast.success(`${Object.keys(vals).length} value(s) applied from ${from} and saved. Check them (they're highlighted against R0).`);
           }} />
       )}
 
@@ -420,7 +466,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
             {shownVersion
               ? shownVersion.xlsx_path && <a className="font-medium text-brand hover:underline" href={`/api/projects/${p.id}/versions/${shownVersion.rev}/download`}>Download R{shownVersion.rev} as Excel</a>
               : <a className="font-medium text-brand hover:underline" href={`/api/projects/${p.id}/draft/excel`}>Download the R{rev} draft as Excel</a>}
-            {!shownVersion && dirty && <span className="text-sm text-amber">The download has the draft as last saved. Save first to include your changes.</span>}
+            {!shownVersion && dirty && <span className="text-sm text-amber">Your latest changes are being saved: download in a moment to include them.</span>}
           </div>
           {missing.length > 0 && <div className="rounded-lg border border-info/30 bg-info-soft px-4 py-3 text-info">The draft still has {missing.length} empty input(s), so some lines can&apos;t be worked out yet. Fill them in on the Project Inputs tab.</div>}
           <BudgetTable master={snap.master} baseline={baseline} title={`Master Budget – R${shownRev}${shownVersion ? "" : " draft"}`} />
@@ -429,10 +475,11 @@ export function ProjectView({ data }: { data: ProjectData }) {
 
       {tab === "rates" && legend((k) => !inputCells.has(k))}
       {tab === "rates" && (
-        <RatesTab authors={shownAuthors} key={`${p.id}-${String(view)}`} projectId={p.id} model={m} inputs={shownVersion ? shownInputs : { ...m.defaults, ...p.inputs }}
+        <div {...tracking}><RatesTab authors={shownAuthors} key={`${p.id}-${String(view)}`} projectId={p.id} model={m} inputs={shownVersion ? shownInputs : { ...m.defaults, ...p.inputs }}
+          live={live} locks={shownVersion ? undefined : lockView}
           saved={((shownVersion ? shownVersion.rates : p.rates) || {}) as Record<string, number>}
           editable={!shownVersion && canEditRates(p.status, myDepts)} label={shownVersion ? `R${shownRev}` : `R${rev} draft`}
-          who={shownVersion ? `R${shownRev} is frozen; its rates can't change.` : viewOnly ? "Only the project's team can change these." : "The team can change these while a draft is open."} />
+          who={shownVersion ? `R${shownRev} is frozen; its rates can't change.` : viewOnly ? "Only the project's team can change these." : "The team can change these while a draft is open."} /></div>
       )}
 
       {tab === "analysis" && (() => {
@@ -551,5 +598,26 @@ function Summary({ snap, r0, label, templateDate, live, incomplete }: { snap: Sn
       </dl>
       <p className="border-t border-line pt-3 text-sm text-soft">{live ? "Updates as you type. " : ""}Rates: master template of {templateDate}.</p>
     </aside>
+  );
+}
+
+// Who else has the project open, and what they're doing (live presence): one chip each, in their colour. Shown only
+// when someone else is here; says so when live updates can't connect (the page still saves).
+function HereNow({ live, colourOf, what }: { live: Live; colourOf: (id: string) => string; what: (h: Here) => string }) {
+  // the same person with the project open twice: the page where they're in a box
+  const people = [...new Map([...live.here].sort((a, b) => Number(!!a.field) - Number(!!b.field)).map((h) => [h.id, h])).values()];
+  if (live.status === "off") return <p className="text-sm text-soft">Live view isn&apos;t connected, so you won&apos;t see others&apos; changes as they type. Your changes still save; reload the page to reconnect.</p>;
+  if (!people.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" aria-label="Who else has this project open">
+      <span className="text-soft">Here now:</span>
+      {people.map((h) => (
+        <span key={h.id} className="flex items-center gap-1.5 rounded-full border border-line bg-sheet py-0.5 pr-2.5 pl-0.5">
+          <Initials name={h.name} colour={colourOf(h.id)} />
+          <span className="font-medium">{h.name}</span>
+          <span className="text-soft">· {what(h)}</span>
+        </span>
+      ))}
+    </div>
   );
 }

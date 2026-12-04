@@ -4,6 +4,7 @@
 //   Bell:   what's waiting for your department and what others changed on your projects (GET /api/notifications).
 //           Which ones you've seen is remembered by this browser only (user's choice, 2026-11-27: no database change).
 import { useEffect, useRef, useState } from "react";
+import { CHANGED_EVENT } from "@/lib/live";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Popover } from "@base-ui/react/popover";
@@ -100,7 +101,11 @@ function Notifications({ tone }: { tone: "light" | "dark" }) {
     const get = () => fetch("/api/notifications").then((r) => (r.ok ? r.json() : null)).then((out) => { if (live.current && out) setItems(out.items ?? []); }).catch(() => {});
     get();
     const t = setInterval(get, 120000); // every 2 minutes while the page is open
-    return () => { live.current = false; clearInterval(t); };
+    // and straight away (at most every 5 s) when anything changes anywhere (live updates, lib/live.ts)
+    let wait: ReturnType<typeof setTimeout> | null = null;
+    const soon = () => { wait ??= setTimeout(() => { wait = null; void get(); }, 5000); };
+    window.addEventListener(CHANGED_EVENT, soon);
+    return () => { live.current = false; clearInterval(t); if (wait) clearTimeout(wait); window.removeEventListener(CHANGED_EVENT, soon); };
   }, []);
   const fresh = (items ?? []).filter((n) => !seen || n.at > seen).length;
 

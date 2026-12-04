@@ -1,6 +1,8 @@
 "use client";
 // The project inputs (the Project Inputs tab), section by section, with each field's Excel cell beside it. Road lines are one
-// table (width, road type, measurements). Calculated fields update as you type.
+// table (width, road type, measurements). Calculated fields update as you type. Each box carries its cell (data-cell), so
+// the project page knows which box you are in; a box someone else is in is read-only, outlined in their colour with
+// their name (live presence, components/use-project-live.ts).
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/info-tip";
@@ -105,10 +107,21 @@ interface Props {
   base: Baseline | null;
   /** who last changed each input in this revision: shown in that person's colour (lib/changes.ts) */
   authors?: Map<string, Authored>;
+  /** boxes someone else is in: read-only here, with their name and colour */
+  locks?: Map<string, { name: string; colour: string }>;
   onChange: (next: Inputs) => void;
 }
 
-export function AssumptionsForm({ model: m, draft, snap, editable, base, authors, onChange }: Props) {
+export function AssumptionsForm({ model: m, draft, snap, editable, base, authors, locks, onChange }: Props) {
+  // a box: its cell, and read-only with an outline in their colour while someone else is in it
+  const box = (cell: string) => {
+    const l = locks?.get(cell);
+    return { "data-cell": cell, disabled: !editable || !!l, ...(l ? { style: { outline: `2px solid ${l.colour}`, outlineOffset: 1 }, title: `${l.name} is changing this` } : {}) };
+  };
+  const lockTag = (cell: string) => {
+    const l = locks?.get(cell);
+    return l && <small className="mt-0.5 flex items-center justify-end gap-1 text-xs font-medium" style={{ color: l.colour }}><span aria-hidden className="size-2 animate-pulse rounded-full" style={{ background: l.colour }} />{l.name} is changing this</small>;
+  };
   const all = useMemo(() => m.sections.flatMap((s) => s.fields), [m]);
   const uses = useMemo(() => fieldUses(m), [m]);
   const [shown, setShown] = useState<Set<string>>(new Set());
@@ -223,13 +236,13 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
       return <span className="flex items-baseline justify-between gap-2 font-medium"><span>{shown}</span><span className="w-14 text-sm font-normal text-soft">{unit}</span></span>;
     }
     if (f.kind === "select" && !numericChoices(f)) {
-      return <select id={id} className={inputCls} disabled={!editable} value={String(v ?? "")} onChange={(e) => set(f.cell, parseInput(f, e.target.value))}>
+      return <select id={id} className={inputCls} {...box(f.cell)} value={String(v ?? "")} onChange={(e) => set(f.cell, parseInput(f, e.target.value))}>
         {(v === null || v === undefined || v === "") && <option value="">Choose…</option>}
         {(f.options || []).map((o) => <option key={String(o)}>{String(o)}</option>)}</select>;
     }
     return (
       <span className="flex items-center gap-1.5">
-        <NumInput id={id} className={inputCls} disabled={!editable}
+        <NumInput id={id} className={inputCls} {...box(f.cell)}
           list={numericChoices(f) ? id + "-dl" : undefined} value={fmtInput(f, v)}
           onValue={(raw) => set(f.cell, f.kind === "select" ? parseInput({ ...f, kind: "number" }, raw) : parseInput(f, raw))} />
         {numericChoices(f) && <datalist id={id + "-dl"}>{f.options!.map((o) => <option key={String(o)} value={String(o)} />)}</datalist>}
@@ -266,7 +279,7 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
           {describe(f)}
           {typeof f.detail === "string" && <small className="block text-sm text-soft">{fmtCalc({} as Field, snap.calc[f.detail])}</small>}
         </label>
-        <div>{control(f)}{fieldDelta(f)}</div>
+        <div>{control(f)}{f.kind !== "calc" && lockTag(f.cell)}{fieldDelta(f)}</div>
       </div>
     );
   }
@@ -278,16 +291,17 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
     const lines = typed ? roads.filter(used).sort((a, b) => wv(a) - wv(b) || (a.line as number) - (b.line as number)) : roads;
     // the pieces of one road line (one table row)
     const widthEl = (f: Field) => typed && typeof f.widthCell === "string"
-      ? (editable ? <NumInput className={roadBox} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onValue={(raw) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, raw))} /> : <b className={`block text-right ${NUM_PAD_IN}`}>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
+      ? (editable ? <NumInput className={roadBox} {...box(f.widthCell)} aria-label={`Width of road line ${f.line} (m)`} value={fmtInput({} as Field, draft[f.widthCell])} onValue={(raw) => set(f.widthCell as string, parseInput({ kind: "number" } as Field, raw))} /> : <b className={`block text-right ${NUM_PAD_IN}`}>{fmtInput({} as Field, draft[f.widthCell]) || "–"} m</b>)
       : <b className={`block text-right ${NUM_PAD_IN}`}>{isNum(f.width) ? String(f.width) : ""} m</b>;
     const widthProps = (f: Field) => typeof f.widthCell === "string" ? { style: paint(f.widthCell, 22), title: hover(f.widthCell) } : {};
     const typeEl = (f: Field, delta: ReturnType<typeof roadDelta>) => {
       const v = String(draft[f.cell] ?? "No"), ok = avail[f.cell] ?? new Set((f.options || []).map(String));
       const opts = (f.options || []).map(String).filter((o) => ok.has(o) || o === v);
       return <>
-        {editable ? <select className={inputCls} value={v} aria-label={`Road type for ${f.label}`} onChange={(e) => set(f.cell, e.target.value)}>
+        {editable ? <select className={inputCls} {...box(f.cell)} value={v} aria-label={`Road type for ${f.label}`} onChange={(e) => set(f.cell, e.target.value)}>
           {opts.map((o) => <option key={o} value={o}>{o}{ok.has(o) ? "" : " – costs ₹ 0 here"}</option>)}
         </select> : <span className="font-medium">{v}</span>}
+        {lockTag(f.cell)}{typeof f.widthCell === "string" && lockTag(f.widthCell)}
         {v !== "No" && typeof f.detail === "string" && <small className="mt-0.5 block text-xs leading-snug text-soft">{fmtCalc({} as Field, snap.calc[f.detail])}</small>}
         {ok.size <= 1 && v === "No" && <small className="block text-xs text-soft">No road type has a {String(draft.C8)} rate for this width.</small>}
         {v !== "No" && typeof f.widthCell === "string" && !(isNum(draft[f.widthCell]) && (draft[f.widthCell] as number) > 0) && <small className="block text-xs text-amber">Enter the road width.</small>}
@@ -303,7 +317,7 @@ export function AssumptionsForm({ model: m, draft, snap, editable, base, authors
       if (c.kind === "calc") return { el: <span className="tabular-nums text-soft">{fmtCalc(c, snap.calc[c.cell])}</span>, box: false };
       const at = { style: paint(c.cell, 22), title: hover(c.cell) };
       if (!editable) return { ...at, el: <span className={`font-medium ${changed(c.cell) ? "bg-amber-soft" : ""}`}>{fmtInput(c, draft[c.cell]) || "–"}</span>, box: false };
-      return { ...at, el: <NumInput className={`${roadBox} ${changed(c.cell) ? changedCls : ""}`} aria-label={c.label} value={fmtInput(c, draft[c.cell])} onValue={(raw) => set(c.cell, parseInput(c, raw))} />, box: true };
+      return { ...at, el: <><NumInput className={`${roadBox} ${changed(c.cell) ? changedCls : ""}`} {...box(c.cell)} aria-label={c.label} value={fmtInput(c, draft[c.cell])} onValue={(raw) => set(c.cell, parseInput(c, raw))} />{lockTag(c.cell)}</>, box: true };
     };
     const deltaEl = (delta: ReturnType<typeof roadDelta>) => delta && Math.abs(delta.d) >= 0.5
       ? <b className={`whitespace-nowrap ${delta.d > 0 ? "text-bad" : "text-good"}`} title={`${delta.d > 0 ? "+" : "−"}₹ ${inr(Math.abs(delta.d))}`}>{crore(delta.d / 1e7, true)}</b>

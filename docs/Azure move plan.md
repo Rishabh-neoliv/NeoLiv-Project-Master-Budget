@@ -22,7 +22,7 @@ The work is split in two:
 | Who may see what | Database rules (RLS) on Supabase's sign-in | The same rules in the app's own code, in one place | `lib/roles.ts`, `lib/server/data.ts` (already the API's gate) |
 | Files, templates, frozen revisions | Supabase Storage (3 private buckets) | **Azure Blob Storage** (3 private containers) | one storage file (`lib/server/storage.ts`) |
 | Sign-in | Supabase Auth (password, Microsoft, invite and reset links) | **Auth.js**: Microsoft (Entra ID) + email/password, the app's own invite and reset links | one sign-in file (`lib/server/auth.ts`) |
-| Live updates on a project | Supabase Realtime | A quiet check for changes every few seconds | `project-view.tsx` |
+| Live updates (who's here, held boxes, live typing, instant refresh) | Supabase Realtime: private channels, presence, broadcast; the database announces changes (migration 0010) | **Azure Web PubSub**: the same two channels as groups; the app hands out a join token after checking who may see the project, keeps who-is-in-which-box itself, and announces after each save | `lib/live.ts`, `components/use-project-live.ts`, `components/live-refresh.tsx` |
 | Email | Microsoft 365 / Power Automate / Resend | **Unchanged** | `lib/server/mailer.ts` |
 
 **Passwords carry over.** Supabase keeps each password only as a one-way code (bcrypt). Those codes move into the new
@@ -36,7 +36,7 @@ own page instead of Supabase's). Per the email rule, Rishabh sees an example of 
 | # | Stage | What it does | Size |
 |---|---|---|---|
 | 1 | **Files behind one door** ✅ done 2026-12-01 (`scripts/check-storage.mjs`: 14/14) | Every upload, download and delete goes through `lib/server/storage.ts`; the browser uploads with a plain one-time link. Today it talks to Supabase Storage, on Azure to Blob Storage. | ~1 day |
-| 2 | **Live updates without Supabase** | The project page checks for changes every few seconds instead of Supabase Realtime. | ~½ day |
+| 2 | **Live updates without Supabase** | Since 2026-12-04 the app edits like a shared Google doc (presence, held boxes, live typing, autosave) on Supabase Realtime, so a few-second check is no longer enough. On Azure: Azure Web PubSub (a join-token route that applies `can_see_project`'s rule, presence kept by the app, an announcement after each save in place of the database triggers). All of it sits behind `lib/live.ts` and `components/use-project-live.ts`. | ~2–3 days |
 | 3 | **Browser talks only to the app** | Profile, password, sign-out, file and template uploads stop calling Supabase from the browser; they go through the app's API. | ~2 days |
 | 4 | **Database by Postgres address** | The 182 database queries move from Supabase's library to a normal Postgres library (Kysely), using `DATABASE_URL`. It points at Supabase's database now and at Azure's later. The visibility rules (who sees which project) move from the database rules into one function in the app, and `check-access.mjs` is rewritten to test that function and the API. | ~1–2 weeks |
 | 5 | **Own sign-in (Auth.js)** | Email and password with the carried-over password codes, the app's own invite and reset links, sign-in sessions, and "Sign in with Microsoft" through Entra ID. Email/password is tested here; the Microsoft part is finished once IT registers the app in Entra ID. | ~1 week |

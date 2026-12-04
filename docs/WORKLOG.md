@@ -19,7 +19,7 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 - **Move to Azure** (decided 2026-12-01: full move; Microsoft sign-in for staff + email/password for outsiders):
   plan in `docs/Azure move plan.md`. Stages 1–6 prepare the code while the app stays on Supabase/Vercel, each with
   Rishabh's OK first; move day waits for Azure access from IT (checklist in the plan). **Stage 1 done** (2026-12-01);
-  next: stage 2 (live updates without Supabase Realtime).
+  next: stage 2 (live updates without Supabase Realtime; since 2026-12-04 that means Azure Web PubSub, see the plan).
 - Security checklist, still open (2026-12-01): a full Content-Security-Policy (needs Next's script nonces); the
   "forgot password" limit is per server instance (fine for an internal app).
 
@@ -91,6 +91,33 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
   Vercel after pushing.
 
 ## 2026-12-04
+
+- **Live editing, like a shared Google doc** (user: "when something changes it should change for everyone at the same
+  time without refreshing"; chose autosave, lock a box while someone is in it, and everything live). The old live
+  reload never worked (Supabase sent no table-change events). Now:
+  - **Autosave**: Project Inputs and Rates save by themselves about a second after you stop typing; the Save buttons
+    are gone ("Saving… / All changes saved / Not saved: why"). Submitting or taking a step saves first. Leaving the page
+    sends what's left. Rates are sent as changes (`{ set }`, null = master rate) instead of the whole list.
+  - **No lost edits**: the draft and rates routes lay your changed fields over the copy saved at that moment and redo
+    it if someone saved in between (guard on `updated_at`, status, template).
+  - **History stays readable**: a person's saves of the same kind within 10 minutes, with nothing in between, are one
+    Activity line (first "from", latest "to"; a field typed back drops out).
+  - **Live view**: "Here now" chips (who has the project open, on which tab or in which box, in their colour); what
+    others type shows as they type, totals follow; a box someone is in is read-only for the rest, outlined in their
+    colour with "<name> is changing this", until they leave it, close the page or stop typing for 2 minutes.
+  - **Everything refreshes**: database triggers announce every change on projects, teams, revisions, activity, files,
+    profiles, templates and role activity; every page refreshes its data (at most every 2.5 s, not while hidden), and
+    the bell reloads.
+  - **Private channels** (migration 0010, run by Rishabh, 8 tables listed): only people who may see a project join its
+    channel; outsiders and signed-out visitors are refused; nobody but the database sends on the app channel.
+  - Checked: new `scripts/check-live.mts` 19/19; check-api-access 41/41 (rates body updated), check-access 26/26,
+    check-storage 16/16; types, lint, build pass. Two-browser test: a throwaway user in a separate headless Chrome typed
+    777 into Project Area of a throwaway Demo project; the pane (Rishabh, only looking) showed "Here now: Asha Test",
+    the value as it was typed, the box held with her name, then the saved 777 acre, the new total (₹ 403.26 Cr) and
+    the bell, without reloading; one history line 17.97 → 777. Throwaway accounts and project deleted.
+  - Known limit: someone who may see a project but only at View only could, with developer tools, send fake "typing"
+    to others' screens; it is never saved (only each person's own changes are sent) and disappears within 20 s.
+  - Azure plan stage 2 updated: live editing moves to Azure Web PubSub (polling can't do live typing).
 
 - **"Quantity but no rate" warning ignores a rate of 0** (user: OWC is 0 in Excel). The project page flagged lines with a
   quantity and a rate that wasn't above 0; OWC (Master Budget row 74, from PHE) has 2,059 KG/Day at an NCR rate of 0,
