@@ -90,6 +90,14 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 - **Reports charts:** not yet seen with real data (no `.env.local` on this PC); check Administration → Reports on
   Vercel after pushing.
 
+## 2026-12-04
+
+- **Show password** (user): the sign-in page and the set-password page (where sign-up and "Forgot password?" links
+  land) have an eye button in each password box that shows or hides what was typed (`components/password-input.tsx`).
+  It starts hidden; nothing sent or saved changes. Checked: sign-in page renders the button; on set-password each
+  box toggles on its own (text ↔ password), no console errors; nothing saved. Then (user: "Yes, add it") My profile's
+  three change-password boxes too. The master-templates and role pop-up password boxes are unchanged.
+
 ## 2026-12-03
 
 - **Members: who sees whom** (user, 2026-12-03). Administration → "Team members" is now **Members** (menu, page,

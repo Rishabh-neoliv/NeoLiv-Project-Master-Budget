@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 import { createClient } from "@/lib/supabase/client";
 
 export default function SetPasswordPage() {
@@ -54,11 +55,11 @@ export default function SetPasswordPage() {
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="pw">New password</Label>
-              <Input id="pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+              <PasswordInput id="pw" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="again">Type it again</Label>
-              <Input id="again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+              <PasswordInput id="again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
             </div>
             {error && <p className="text-sm text-bad">{error}</p>}
             <Button type="submit" disabled={busy || email === ""}>{busy ? "Saving…" : "Save password"}</Button>

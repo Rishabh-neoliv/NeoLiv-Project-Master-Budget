@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 import { DEPARTMENTS } from "@/lib/departments";
 import { createClient } from "@/lib/supabase/client";
 
@@ -87,9 +88,9 @@ export function ProfileForm({ name: initial, department: initialDept, email, mic
           <p className="text-sm text-soft">The password is only for this web application; it doesn&apos;t change any other account.</p>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="grid gap-1.5"><Label htmlFor="cur">Current password</Label><Input id="cur" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="pw">New password</Label><Input id="pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
-          <div className="grid gap-1.5"><Label htmlFor="again">New password again</Label><Input id="again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="cur">Current password</Label><PasswordInput id="cur" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="pw">New password</Label><PasswordInput id="pw" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+          <div className="grid gap-1.5"><Label htmlFor="again">New password again</Label><PasswordInput id="again" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></div>
         </div>
         {pwError && <p className="text-sm text-bad">{pwError}</p>}
         <Button type="submit" className="w-fit" disabled={busy !== null || !current || !pw || !again}>{busy === "pw" ? "Changing…" : "Change password"}</Button>
