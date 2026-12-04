@@ -17,10 +17,11 @@ export function LiveRefresh() {
   }, [router]);
 
   useEffect(() => openChannel("app", {}, (ch) => ch
-    .on("broadcast", { event: "changed" }, () => {
+    .on("broadcast", { event: "changed" }, (msg) => {
       window.dispatchEvent(new Event(CHANGED_EVENT));
-      // (read when it happens: usePathname would hold up the page while it loads)
-      if (!/^\/projects\/[0-9a-f-]{36}/i.test(window.location.pathname)) refreshSoon();
+      // (read when it happens: usePathname would hold up the page while it loads). A change to people refreshes a
+      // project page too: if it was you being removed, the refresh signs you out (proxy.ts; user, 2026-12-04)
+      if ((msg.payload as { table?: string } | undefined)?.table === "profiles" || !/^\/projects\/[0-9a-f-]{36}/i.test(window.location.pathname)) refreshSoon();
     })
     .subscribe()), []);
   return null;

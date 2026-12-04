@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import type { AccessRequest } from "@/lib/access";
 import { fmtDay, fmtShortDateTime } from "@/lib/dates";
 import { DEPARTMENTS } from "@/lib/departments";
 import { linkExpired, memberRole, type Member } from "@/lib/members";
@@ -41,7 +42,7 @@ const STATUS_TAG: Record<StatusKey, [string, string]> = {
 };
 type Tab = "all" | "staff" | "members" | "invited" | "removed";
 
-export function UsersAdmin({ members, microsoft, meId, role, master = false, projects = [] }: { members: Member[]; microsoft: boolean; meId: string; role: Role; master?: boolean; projects?: InviteProject[] }) {
+export function UsersAdmin({ members, microsoft, meId, role, master = false, projects = [], requests = [] }: { members: Member[]; microsoft: boolean; meId: string; role: Role; master?: boolean; projects?: InviteProject[]; requests?: AccessRequest[] }) {
   const router = useRouter();
   const params = useSearchParams();
   const isAdmin = role === "admin";
@@ -58,6 +59,8 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
   const sentNote = (l: NonNullable<typeof link>) => !l.emailed ? "" : l.queued ? " (queued for your Power Automate flow, which emails it within about 2 minutes)" : " (also emailed to them)";
   // Roles & access → "Send invites" opens the invite pop-up straight away (?invite=1)
   const [inviting, setInviting] = useState(params.get("invite") === "1");
+  // an access request being answered with Invite: the pop-up starts with their name and email, and closes the request
+  const [fromRequest, setFromRequest] = useState<AccessRequest | null>(null);
   // the role and project-access pop-ups (components/member-access-dialogs.tsx)
   const [roleFor, setRoleFor] = useState<Member | null>(null);
   const [accessFor, setAccessFor] = useState<Member | null>(null);
@@ -120,6 +123,18 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
     if (remove && !window.confirm(`Remove ${m.name}? They won't be able to sign in. Their work and history stay, and you can restore them later.`)) return;
     if (await call(`/api/admin/users/${m.id}`, "POST", { action: remove ? "remove" : "restore" }, m.id)) toast.success(remove ? `${m.name} can no longer sign in.` : `${m.name} can sign in again.`);
   }
+  // "Ask an admin for access" (user, 2026-12-04): let them in with Restore or Invite, which closes the request; or decline
+  async function answer(r: AccessRequest, action: "approve" | "decline", quiet = false) {
+    if (action === "decline" && !window.confirm(`Decline the request from ${r.name || r.email}? They stay without access. Nobody is emailed.`)) return false;
+    const out = await call(`/api/admin/access-requests/${r.id}`, "POST", { action }, r.id);
+    if (out && !quiet) toast.success(action === "approve" ? "Request closed." : "Request declined.");
+    return !!out;
+  }
+  async function restoreFor(r: AccessRequest, m: Member) {
+    if (!window.confirm(`Restore ${m.name}? They can sign in again straight away.`)) return;
+    if (!(await call(`/api/admin/users/${m.id}`, "POST", { action: "restore" }, r.id))) return;
+    if (await answer(r, "approve", true)) toast.success(`${m.name} can sign in again.`);
+  }
   async function copy() {
     if (!link) return;
     await navigator.clipboard.writeText(link.url);
@@ -154,6 +169,39 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
           </div>
           <p className="text-sm text-soft">{!link.emailed ? "It wasn't emailed, so send this link yourself (Teams, WhatsApp or mail). " : link.queued ? "Until your Power Automate flow is running, copy the link and send it yourself. " : ""}It works once and expires after an hour. If it does, use ⋯ → Reset password on their row.</p>
         </div>
+      )}
+
+      {requests.length > 0 && (
+        <section aria-label="Access requests" className="grid gap-3 rounded-xl border border-amber bg-amber-soft/40 p-5">
+          <div>
+            <h2 className="font-medium">Access requests ({requests.length})</h2>
+            <p className="text-sm text-soft">They tried “Sign in with Microsoft” without access and asked for it. Let them in with Restore or Invite (the request then closes), or decline it. Nobody is emailed about the request.</p>
+          </div>
+          <ul className="grid gap-2">
+            {requests.map((r) => {
+              const m = r.person ? members.find((x) => x.id === r.person!.id) : undefined;
+              const tag = !r.person ? "New person" : r.person.status === "removed" ? "Removed member" : r.person.status === "invited" ? "Invited, hasn't signed in yet" : "Already has access";
+              return (
+                <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-sheet p-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate"><span className="font-medium">{r.name || r.email}</span> <span className="text-soft">{r.email}</span></div>
+                    <div className="text-xs text-soft">{tag} · asked {fmtShortDateTime(r.createdAt)}</div>
+                    {r.note && <div className="mt-1 text-sm">“{r.note}”</div>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {busyId === r.id && <span className="px-1 text-xs text-soft">Working…</span>}
+                    {!r.person && <Button size="sm" disabled={busyId === r.id} onClick={() => { setFromRequest(r); setInviting(true); }}>Invite…</Button>}
+                    {r.person?.status === "removed" && (m && manages(m)
+                      ? <Button size="sm" disabled={busyId === r.id} onClick={() => restoreFor(r, m)}>Restore</Button>
+                      : <span className="text-xs text-soft">An admin can restore them</span>)}
+                    {r.person && r.person.status !== "removed" && <Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => answer(r, "approve")} title="They already have an account: close the request">Close request</Button>}
+                    <Button size="sm" variant="ghost" className="text-bad" disabled={busyId === r.id} onClick={() => answer(r, "decline")}>Decline</Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -297,10 +345,12 @@ export function UsersAdmin({ members, microsoft, meId, role, master = false, pro
         </aside>
       </div>
 
-      <InviteDialog open={inviting} onClose={() => setInviting(false)} role={role} microsoft={microsoft} projects={projects} busy={busy}
+      <InviteDialog key={fromRequest?.id ?? "new"} start={fromRequest ? { name: fromRequest.name, email: fromRequest.email } : undefined}
+        open={inviting} onClose={() => { setInviting(false); setFromRequest(null); }} role={role} microsoft={microsoft} projects={projects} busy={busy}
         onSubmit={async (body) => {
           const out = await call("/api/admin/users", "POST", body);
           if (!out) return false;
+          if (fromRequest) await answer(fromRequest, "approve", true);
           if (out.link) setLink({ who: body.name, url: out.link, emailed: out.emailed, queued: out.via === "powerautomate", microsoft: !!out.microsoft });
           else toast.success(`${body.name} is added. ${out.via === "powerautomate" ? "Their invite email goes out within about 2 minutes" : "Their invite has been emailed"}.`);
           return true;
@@ -335,12 +385,14 @@ interface InviteBody { name: string; email: string; role: Role; region?: string;
 
 // The invite pop-up: name and email for everyone; department for everyone; role (admins), projects and "send the email"
 // (admins and regional admins). The email's wording is the approved one (lib/server/email.ts); this only chooses whether it goes.
-function InviteDialog({ open, onClose, role, microsoft, projects, busy, onSubmit }: {
+function InviteDialog({ open, onClose, role, microsoft, projects, busy, onSubmit, start }: {
   open: boolean; onClose: () => void; role: Role; microsoft: boolean; projects: InviteProject[]; busy: boolean; onSubmit: (b: InviteBody) => Promise<boolean>;
+  /** name and email from an access request */
+  start?: { name: string; email: string };
 }) {
   const staff = role !== "member", isAdmin = role === "admin";
   const blank = { name: "", email: "", role: "member" as Role, region: "", department: "", sendEmail: true };
-  const [f, setF] = useState(blank);
+  const [f, setF] = useState({ ...blank, ...start });
   const [joins, setJoins] = useState<{ projectId: string; dept: Dept }[]>([]);
   const select = "h-9 w-full rounded-lg border border-input bg-sheet px-2.5 text-sm";
   const close = () => { setF(blank); setJoins([]); onClose(); };

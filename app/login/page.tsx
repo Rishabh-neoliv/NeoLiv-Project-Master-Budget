@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/password-input";
+import { REMOVED_CODE, REMOVED_SIGNIN, SIGNED_OUT_REMOVED } from "@/lib/access";
 import { createClient } from "@/lib/supabase/client";
 
 const MICROSOFT = process.env.NEXT_PUBLIC_MICROSOFT_SIGNIN === "on";
@@ -17,15 +18,19 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(params.get("error") || "");
+  const [error, setError] = useState(() => { const e = params.get("error") || ""; return e === REMOVED_CODE ? SIGNED_OUT_REMOVED : e; });
   const [info, setInfo] = useState("");
+  // a Microsoft sign-in that isn't allowed (never added, or removed) can ask an admin for access (user, 2026-12-04)
+  const [canAsk, setCanAsk] = useState(params.get("ask") === "1");
+  const [asking, setAsking] = useState(false);
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setError(""); setInfo("");
     const { error } = await createClient().auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
-    if (error) return setError(error.message === "Invalid login credentials" ? "Wrong email or password." : error.message);
+    // a removed member (blocked in Supabase): the user's wording, 2026-12-04
+    if (error) return setError(error.code === "user_banned" || /banned/i.test(error.message) ? REMOVED_SIGNIN : error.message === "Invalid login credentials" ? "Wrong email or password." : error.message);
     const next = params.get("next");
     router.replace(next?.startsWith("/") && next !== "/projects" ? next : "/");
     router.refresh();
@@ -34,7 +39,7 @@ function LoginForm() {
   // NeoLiv accounts through Microsoft Entra ID (turned on with NEXT_PUBLIC_MICROSOFT_SIGNIN=on once the
   // Azure provider is set up in Supabase: docs/Microsoft sign-in.md)
   async function microsoft() {
-    setBusy(true); setError(""); setInfo("");
+    setBusy(true); setError(""); setInfo(""); setCanAsk(false);
     const next = params.get("next");
     const back = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next?.startsWith("/") && next !== "/projects" ? next : "/")}`;
     const { error } = await createClient().auth.signInWithOAuth({ provider: "azure", options: { scopes: "email", redirectTo: back } });
@@ -75,13 +80,42 @@ function LoginForm() {
             <PasswordInput id="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           {error && <p className="text-sm text-bad">{error}</p>}
+          {canAsk && !asking && <Button type="button" variant="outline" onClick={() => setAsking(true)}>Ask an admin for access</Button>}
           {info && <p className="text-sm text-good">{info}</p>}
           <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           {/* styled as a link (brand colour, underlined) so it's clear it can be pressed */}
           <button type="button" onClick={reset} className="w-fit justify-self-center text-sm font-medium text-brand underline underline-offset-4 hover:opacity-80 disabled:opacity-50" disabled={busy}>Forgot password?</button>
         </form>
+        {asking && <AskForAccess email={email} onSent={(message) => { setAsking(false); setCanAsk(false); setError(""); setInfo(message); }} onCancel={() => setAsking(false)} />}
       </CardContent>
     </Card>
+  );
+}
+
+// "Ask an admin for access": name, NeoLiv email and a note; admins and regional admins see it on Members and approve
+// or decline it (app/api/access-requests). No email is sent.
+function AskForAccess({ email: start, onSent, onCancel }: { email: string; onSent: (message: string) => void; onCancel: () => void }) {
+  const [f, setF] = useState({ name: "", email: start, note: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError("");
+    const res = await fetch("/api/access-requests", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(f) });
+    const out = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setError(out.error ?? "Your request couldn't be sent. Try again.");
+    onSent(out.message);
+  }
+  return (
+    <form onSubmit={send} className="grid gap-3 rounded-lg border border-line bg-well p-4">
+      <div className="text-sm font-medium">Ask an admin for access</div>
+      <div className="grid gap-1.5"><Label htmlFor="ask-name">Your name</Label><Input id="ask-name" required maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+      <div className="grid gap-1.5"><Label htmlFor="ask-email">Your NeoLiv email</Label><Input id="ask-email" type="email" required placeholder="name@neoliv.in" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+      <div className="grid gap-1.5"><Label htmlFor="ask-note">Note <span className="font-normal text-soft">(optional)</span></Label><Input id="ask-note" maxLength={500} placeholder="e.g. I work on Sonipat in Design" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
+      {error && <p className="text-sm text-bad">{error}</p>}
+      <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? "Sending…" : "Send request"}</Button><Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button></div>
+    </form>
   );
 }
 

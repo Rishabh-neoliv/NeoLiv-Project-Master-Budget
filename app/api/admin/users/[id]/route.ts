@@ -157,6 +157,11 @@ export async function POST(req: Request, ctx: RouteContext<"/api/admin/users/[id
     if (action === "remove" && theirs === "admin") throw new HttpError(400, `${person.name} is an admin. Remove their admin role first.`);
     const { error } = await db.auth.admin.updateUserById(id, { ban_duration: action === "remove" ? "876000h" : "none" });
     if (error) throw new HttpError(400, error.message);
+    // signed out at once (user, 2026-12-04): removed_at is checked on every page and API call (proxy.ts), the change
+    // reaches their open page over the live channel, and their sign-ins end. Best effort before migration 0011.
+    const { error: flagErr } = await db.from("profiles").update({ removed_at: action === "remove" ? new Date().toISOString() : null }).eq("id", id);
+    if (flagErr) console.error("removed_at:", flagErr.message);
+    if (action === "remove") { const { error: sErr } = await db.rpc("end_sessions", { uid: id }); if (sErr) console.error("end_sessions:", sErr.message); }
     await log("member", { status: action === "remove" ? "removed" : "active" }, { status: removed ? "removed" : "active" });
     return Response.json({ ok: true });
   } catch (err) {

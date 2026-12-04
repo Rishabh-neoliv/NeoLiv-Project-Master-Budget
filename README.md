@@ -128,6 +128,7 @@ supabase/migrations/0004_outbox_cc.sql     Cc in the email outbox
 supabase/migrations/0005_profile_department.sql department on My profile
 supabase/migrations/0006_roles_test_live.sql Live/Test projects, sub-admin, who sees which project
 supabase/migrations/0010_live_updates.sql live channels: who may join, the database announces every change
+supabase/migrations/0011_removed_and_access_requests.sql  removing someone signs them out at once; "Ask an admin for access" requests
 docs/                                      email guides, WORKLOG.md (what's built and open)
 scripts/setup.mjs                          load templates, create dummy users, import old test projects
 scripts/check-engine.mjs                   recalculates the old app's frozen versions and compares

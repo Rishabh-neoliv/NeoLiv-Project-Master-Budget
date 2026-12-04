@@ -48,6 +48,7 @@ node --env-file=.env.local scripts/check-access.mjs   # RLS (Live/Test, roles, r
 node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev running: uploads, downloads, deletes in all three stores: 16 checks (own test accounts and Demo project)
 npx jiti scripts/check-live.mts                       # with npm run dev running: live channels, presence, typing, save announcements, parallel autosaves, history merge: 19 checks (own test accounts)
 node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions, non-master admins on templates: 41 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
+node --env-file=.env.local scripts/check-removal.mjs     # with npm run dev running: remove → signed out → password refused → access request → approve/decline: 23 checks (own test accounts)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
 node --env-file=.env.local scripts/test-email.mjs
@@ -96,6 +97,13 @@ node --env-file=.env.local scripts/test-email.mjs
   changed by admins only. The invite form can also set the department (anyone), the role (admins), the projects
   and their department on each (admins any project, sub-admins Live ones of their region: `actsForAll`), and skip the
   email (admins and sub-admins; the approved wording never changes).
+- **Removing someone** (Members → Remove…; user, 2026-12-04, migration 0011): bans them in Supabase, sets
+  `profiles.removed_at` and ends their sign-ins (`end_sessions`). `proxy.ts` checks `removed_at` on every page and API
+  call (one profile read per request) and signs them out (`/login?error=removed`, API 401); `requireUser` refuses too.
+  Their password sign-in shows `REMOVED_SIGNIN` ("Invalid email…", `lib/access.ts`). A refused Microsoft sign-in
+  (removed or never added) offers **Ask an admin for access** (`access_requests`, server-only, `@neoliv.in` only, no
+  email); staff answer it on Members (Restore / Invite / Close / Decline, `/api/admin/access-requests/[id]`) and see it
+  in the bell. `scripts/check-removal.mjs` tests all of it (23 checks).
 - **Sign-in:** email + password, and "Sign in with Microsoft" (Supabase Azure provider, single-tenant NeoLiv,
   shown when `NEXT_PUBLIC_MICROSOFT_SIGNIN=on`; docs/Microsoft sign-in.md). Only people the admin added can get
   in: Supabase's "Allow new users to sign up" must stay **off** (check-access.mjs checks it).
@@ -199,7 +207,7 @@ lib/template-forms.ts          the version-2 input form (Project Inputs), its ex
 lib/sheet-links.ts             from the template's formulas: what each input feeds (form descriptions), Consideration per rate line
 lib/server/                    data access, freeze, workbook, extract (Excel exact read + Claude), email
 lib/engine/                    original engine (see hard rules)
-supabase/migrations/           0001–0010 run (0010, live updates: 2026-12-04)
+supabase/migrations/           0001–0011 run (0010 live updates, 0011 removed members + access requests: 2026-12-04)
 scripts/                       setup, checks, test helpers
 docs/                          email guides, WORKLOG.md
 ```

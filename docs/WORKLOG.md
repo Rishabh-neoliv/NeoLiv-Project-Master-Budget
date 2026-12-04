@@ -92,6 +92,29 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-04
 
+- **Removing someone signs them out at once; Microsoft sign-ins without access can ask an admin** (user; migration
+  0011, run by Rishabh). Remove… now also sets `profiles.removed_at` and ends their sign-ins (`end_sessions`);
+  `proxy.ts` checks it on every page and API call (pages → `/login?error=removed`, "You've been signed out because
+  your access … was removed", API → 401), `requireUser` too, and a change to profiles refreshes even a project page
+  over the live channel, so an open page drops them straight away. Their password sign-in says "Invalid email. This
+  email doesn't have access to NeoLiv Master Budget. Ask an admin if this is a mistake." (user's choice; `lib/access.ts`).
+  A refused Microsoft sign-in (removed or never added) shows "Ask an admin for access" (name, NeoLiv email, note;
+  `@neoliv.in` only, one open per email, 5 a minute per address, 100 waiting max; `POST /api/access-requests`, no
+  email). Staff see them on Members (panel at the top: Restore / Invite… prefilled / Close request / Decline) and in
+  the bell; `POST /api/admin/access-requests/:id` approves only once that email can sign in, or declines; both in Role
+  activity; regional admins don't see requests from admins. The 5 people already removed got `removed_at`. Checked:
+  `scripts/check-removal.mjs` 23/23, check-access 26/26, check-api-access 41/41, tsc + eslint. Rishabh looked at the
+  Members panel with a throwaway request and declined it ("looks good"); the request was then deleted.
+- **Microsoft sign-in, Supabase side done** (Rishabh): Azure provider enabled in pcvsfstbhtmmvbmlbrgv, redirect URLs
+  list the live app (`neo-liv-project-master-budget-it-depart.vercel.app`, not the address in older notes). Checked:
+  Supabase hands sign-in to Microsoft on NeoLiv's tenant with redirect URI `…supabase.co/auth/v1/callback`, and
+  Microsoft shows its sign-in page with no AADSTS error (client ID and redirect URI accepted); sign-ups still off.
+  **Tested on localhost (works):** `NEXT_PUBLIC_MICROSOFT_SIGNIN=on` in `.env.local`; Rishabh signed in with Microsoft and
+  landed on My overview as himself (the Microsoft identity was linked to his existing account, no new account).
+  It needed `http://localhost:3000/**` in Supabase's Redirect URLs (without it Supabase falls back to the Site URL).
+  Left: `NEXT_PUBLIC_MICROSOFT_SIGNIN=on` in Vercel + redeploy; the live address has Vercel Deployment Protection
+  on (visitors get Vercel's login), to be turned off for production if NeoLiv people use that address.
+
 - **3 Dec 2026 master is current** (20261203-1820, Project Inputs revision 2; Rishabh uploaded it and made it current).
   Checked first on a throwaway Demo project (sample total ₹ 42.36 Cr = Excel; Subgrade 0 m, Soil Reusage 80 %, Shoulder
   1:3), then deleted it. With the user's OK all 11 open drafts were moved onto it (`scripts/move-drafts.mts --apply`,

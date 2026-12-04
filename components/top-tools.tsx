@@ -12,7 +12,7 @@ import { Bell, FileText, FolderKanban, Search, User } from "lucide-react";
 import { fmtShortDateTime } from "@/lib/dates";
 
 interface Hit { kind: "project" | "person" | "page"; title: string; detail: string; href: string }
-interface Notice { id: string; at: string; kind: "waiting" | "change"; project: string; projectId: string; text: string; who?: string; comment?: string }
+interface Notice { id: string; at: string; kind: "waiting" | "change" | "request"; project: string; projectId: string; text: string; who?: string; comment?: string; href?: string }
 
 const SEEN_KEY = "neoliv:notices-seen";
 const readSeen = () => { try { return localStorage.getItem(SEEN_KEY) ?? ""; } catch { return ""; } };
@@ -128,9 +128,9 @@ function Notifications({ tone }: { tone: "light" | "dark" }) {
               {items === null && <p className="px-4 py-3 text-sm text-soft">Loading…</p>}
               {items?.length === 0 && <p className="px-4 py-3 text-sm text-soft">Nothing new. Things waiting for your department and changes others make on your projects show here.</p>}
               {items?.map((n) => (
-                <Link key={n.id} href={`/projects/${n.projectId}`} className={`block border-b border-line px-4 py-2.5 text-sm last:border-0 hover:bg-tint ${!seen || n.at > seen ? "bg-brand-soft/40" : ""}`}>
+                <Link key={n.id} href={n.href ?? `/projects/${n.projectId}`} className={`block border-b border-line px-4 py-2.5 text-sm last:border-0 hover:bg-tint ${!seen || n.at > seen ? "bg-brand-soft/40" : ""}`}>
                   <div className="flex justify-between gap-3"><b className="truncate">{n.project}</b><span className="shrink-0 text-xs text-soft">{fmtShortDateTime(n.at)}</span></div>
-                  <div className={n.kind === "waiting" ? "font-medium text-brand" : ""}>{n.who ? <><span className="text-soft">{n.who}:</span> </> : null}{n.text}</div>
+                  <div className={n.kind === "waiting" || n.kind === "request" ? "font-medium text-brand" : ""}>{n.who ? <><span className="text-soft">{n.who}:</span> </> : null}{n.text}</div>
                   {n.comment && <div className="truncate text-xs text-soft">“{n.comment}”</div>}
                 </Link>
               ))}

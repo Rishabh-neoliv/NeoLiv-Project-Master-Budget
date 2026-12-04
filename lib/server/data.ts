@@ -7,6 +7,7 @@ import type { MasterRow, Model } from "@/lib/budget";
 import { accessOf, actsForAll, canSeeProject, isMasterOf, kindOf, regionsOf, ROLE_NAME, roleOf, type Access, type Kind, type Role } from "@/lib/roles";
 import { DEPTS, dn, type Dept, type Status } from "@/lib/workflow";
 
+import { isRemoved } from "@/lib/access";
 import { HttpError } from "./http-error";
 import { getFile } from "./storage";
 export { HttpError };
@@ -34,6 +35,7 @@ export async function requireUser() {
   const db = createAdminClient();
   const { data: p } = await db.from("profiles").select("*").eq("id", id).single();
   if (!p) throw new HttpError(403, "Your account has no profile yet. Ask an admin to invite you again.");
+  if (isRemoved(p)) throw new HttpError(401, "Your access to this app has been removed.");
   const me: Me = { id: p.id, name: p.name, email: p.email, is_admin: !!p.is_admin, is_subadmin: !!p.is_subadmin, is_master: isMasterOf(p), role: roleOf(p), regions: regionsOf(p) };
   return { db, me };
 }
