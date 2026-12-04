@@ -3,7 +3,8 @@
 import { notFound } from "next/navigation";
 import type { Model } from "@/lib/budget";
 import { afterBaseLine } from "@/lib/changes";
-import { accessOf, actsForAll, kindOf, regionsOf, ROLE_NAME, roleOf } from "@/lib/roles";
+import { accessOf, actsForAll, isMasterOf, kindOf, regionsOf, ROLE_NAME, roleOf } from "@/lib/roles";
+import { unlockedUntil } from "@/lib/server/master";
 import { activeMembers } from "@/lib/server/people";
 import { createClient } from "@/lib/supabase/server";
 import { ProjectView, type ProjectData } from "./project-view";
@@ -59,6 +60,9 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
     actsForAll: all,
     roleName: ROLE_NAME[role],
     kind,
+    // master admins move a project between Demo and Live (password unless unlocked in the last 15 minutes)
+    master: isMasterOf(me),
+    masterUnlocked: isMasterOf(me) && (await unlockedUntil(uid)) > 0,
     people: isBaseLine || all ? await activeMembers() : [],
     files: files ?? [],
     filesReady: !filesError, // false until supabase/migrations/0002_files_history.sql has been run

@@ -92,6 +92,10 @@ What was built, fixed and decided, newest first. Add a dated line whenever somet
 
 ## 2026-12-04
 
+- **Move to Live / Demo projects** (user): master admins only, both ways (user's choice), confirmed with their sign-in
+  password (user's choice; the same 15-minute unlock as Master templates). A button in the project header opens a pop-up
+  that says what changes (who sees it, Reports, deletable or not); team, revisions, history and files stay. Route
+  `POST /api/projects/[id]/kind`; a line goes into the project's Activity. `scripts/check-move-kind.mjs`: 14/14.
 - **Delete permanently** (user): Members → ⋯ on a **removed** member → "Delete permanently…" (admins only; user's
   choice: admins, and only after Remove). The pop-up asks to type their email. Deletes their sign-in and profile and
   their team places; activity, frozen versions, project created/updated-by and file uploads stay without their name

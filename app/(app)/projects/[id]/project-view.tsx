@@ -21,6 +21,9 @@ import { RevTag, StatusBadge } from "@/components/status-badge";
 import { TeamEditor, teamFromRows, teamToRows, type Person, type Team } from "@/components/team-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/password-input";
 import { InfoTip, SumLines } from "@/components/info-tip";
 import { TopTools } from "@/components/top-tools";
 import { crore, grandTotalLines, isNum, marks, missingInputs, numCell, partLines, problems, rateName, snapFromVersion, snapshot, type CellValue, type MasterRow, type Model, type Snapshot } from "@/lib/budget";
@@ -48,6 +51,10 @@ export interface ProjectData {
   actsForAll: boolean;
   roleName: string;
   kind: Kind;
+  /** a master admin: may move the project between Demo and Live (user, 2026-12-04) */
+  master?: boolean;
+  /** their Master templates unlock is open, so the move needs no password */
+  masterUnlocked?: boolean;
   /** onboarded members to pick from (only sent to Base Line, who may change the team) */
   people: Person[];
   files: ProjectFile[];
@@ -335,6 +342,7 @@ export function ProjectView({ data }: { data: ProjectData }) {
             {ownDepts.length > 0 && <span className="flex flex-wrap items-center gap-1.5">You&apos;re on this project as {ownDepts.map((d) => <span key={d} className="rounded bg-brand-soft px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-brand">{dn(d)}</span>)}</span>}
             {viewOnly && <span className="rounded bg-well px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-soft" title={levelViewOnly ? "Your access level on this project is View only" : "You aren't on this project's team"}>View only</span>}
             {data.actsForAll && <span className="rounded bg-info-soft px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-info" title={`As ${data.roleName.toLowerCase()} you can take every step and change the team`}>{data.roleName} · can act for every department</span>}
+            {data.master && <MoveKind projectId={p.id} name={p.name} kind={data.kind} region={p.region} unlocked={!!data.masterUnlocked} />}
           </div>
           <p className="flex flex-wrap items-center gap-x-1.5 text-soft">
             {p.region !== p.location && <span>{p.region} region ·</span>}
@@ -627,5 +635,61 @@ function HereNow({ live, colourOf, what }: { live: Live; colourOf: (id: string) 
         </span>
       ))}
     </div>
+  );
+}
+
+// Master admins move a project between Demo and Live, both ways (user, 2026-12-04), confirming with their password
+// unless their Master templates unlock is still open. Everything moves with it; who sees it changes.
+function MoveKind({ projectId, name, kind, region, unlocked }: { projectId: string; name: string; kind: Kind; region: string; unlocked: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const to: Kind = kind === "test" ? "live" : "test";
+  const label = to === "live" ? "Move to Live projects" : "Move to Demo projects";
+  async function move(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError("");
+    const res = await fetch(`/api/projects/${projectId}/kind`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: to, ...(password ? { password } : {}) }) });
+    const out = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setError(out.error ?? "It couldn't be moved. Try again.");
+    setOpen(false); setPassword("");
+    toast.success(`${name} is now a ${to === "live" ? "Live" : "Demo"} project.`);
+    router.refresh();
+  }
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="rounded border border-line px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-soft hover:bg-well hover:text-ink" title="Master admins only">{label}</button>
+      <Dialog open={open} onOpenChange={(o) => { if (!o) { setOpen(false); setError(""); } }}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={move} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle className="text-lg">{label}?</DialogTitle>
+              <DialogDescription>
+                {name} keeps its team, revisions, history and files.{" "}
+                {to === "live"
+                  ? `As a Live project it shows to ${region}'s regional admins and in Reports, and it can no longer be deleted.`
+                  : `As a Demo project only its team and admins see it (${region}'s regional admins no longer do unless they're on the team), it leaves Reports, and an admin can delete it.`}
+                {" "}You can move it back later.
+              </DialogDescription>
+            </DialogHeader>
+            {!unlocked && (
+              <div className="grid gap-1.5">
+                <Label htmlFor="move-pw">Your password</Label>
+                <PasswordInput id="move-pw" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                <p className="text-xs text-soft">The password you sign in with. It also opens Master templates for 15 minutes.</p>
+              </div>
+            )}
+            {error && <p className="text-sm text-bad">{error}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={busy}>{busy ? "Moving…" : label}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

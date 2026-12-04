@@ -1,5 +1,6 @@
 // POST /api/projects: create a project (Base Line draft R0) with its team. Live projects are created by admins and
-// regional admins, Demo projects by admins only (from the Admin panel's tabs); the type never changes afterwards.
+// regional admins, Demo projects by admins only (from the Admin panel's tabs); afterwards only a master
+// admin moves it between Demo and Live (/api/projects/[id]/kind).
 import { z } from "zod";
 import { isNum, snapshot, startInputs } from "@/lib/budget";
 import { errorResponse, HttpError, readJson, loadModel, requireUser } from "@/lib/server/data";

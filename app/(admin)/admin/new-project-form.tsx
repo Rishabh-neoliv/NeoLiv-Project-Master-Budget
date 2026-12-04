@@ -1,6 +1,6 @@
 "use client";
 
-// New project (Admin panel → Live projects / Demo projects → New). The type comes from the tab and never changes.
+// New project (Admin panel → Live projects / Demo projects → New). The type comes from the tab (only a master admin moves it later).
 // The person creating it (an admin or regional admin) doesn't have to be on the team: they can act on it anyway.
 import { useState } from "react";
 import { useRouter } from "next/navigation";

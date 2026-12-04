@@ -49,6 +49,7 @@ node --env-file=.env.local scripts/check-storage.mjs     # with npm run dev runn
 npx jiti scripts/check-live.mts                       # with npm run dev running: live channels, presence, typing, save announcements, parallel autosaves, history merge: 19 checks (own test accounts)
 node --env-file=.env.local scripts/check-api-access.mjs  # with npm run dev running: API routes refuse outsiders, view-only, other regions, non-master admins on templates: 41 checks (own test accounts; don't pipe it into head, or its clean-up is cut off)
 node --env-file=.env.local scripts/check-removal.mjs     # with npm run dev running: remove → signed out → password refused → access request → approve/decline → delete permanently: 30 checks (own test accounts)
+node --env-file=.env.local scripts/check-move-kind.mjs   # with npm run dev running: Move to Live/Demo: master admins only, password, both ways, who sees it: 14 checks (own test accounts and project)
 node --env-file=.env.local scripts/delete-user.mjs <email>
 node --env-file=.env.local scripts/make-admin.mjs <email> --only  # change who the admin is (also: Admin panel → Make admin)
 node --env-file=.env.local scripts/test-email.mjs
@@ -64,7 +65,9 @@ node --env-file=.env.local scripts/test-email.mjs
   `requireMaster` on every template route, signed httpOnly cookie `nl_master_unlock`, 15 min, 423 = locked;
   `masterOrRedirect` for the page). Only a master admin gives or removes master admin (with their password; at least
   one kept); Rishabh is the first. Projects are **Live** or **Demo** (`projects.kind` = "live" / "test"; screens say
-  Demo, `KIND_NAME`; URLs stay /admin/test), fixed at creation; only admins create Demo, admins and regional admins
+  Demo, `KIND_NAME`; URLs stay /admin/test), set at creation; only master admins move one
+  between them, both ways, with their password (project header → Move to Live/Demo projects, `/api/projects/[id]/kind`,
+  the same 15-minute unlock; a line in Activity; user, 2026-12-04; `scripts/check-move-kind.mjs`, 14 checks); only admins create Demo, admins and regional admins
   create Live; only Demo can be deleted (admins). People who aren't admins see Demo projects apart: menu item
   "Demo projects" (`/projects?show=demo`, when they're on one), a Demo tab on Projects, a section on My overview;
   emails as on Live.
